@@ -1,3 +1,5 @@
+const { AndroidConfig, withGradleProperties } = require('expo/config-plugins');
+
 const ABI_VERSION_SUFFIX = {
   'armeabi-v7a': 1,
   'arm64-v8a': 2,
@@ -15,7 +17,7 @@ module.exports = ({ config }) => {
     android.versionCode = android.versionCode * 10 + ABI_VERSION_SUFFIX[abi];
   }
 
-  return {
+  const expoConfig = {
     ...config,
     android,
     plugins: [
@@ -36,4 +38,13 @@ module.exports = ({ config }) => {
       ],
     ],
   };
+
+  return withGradleProperties(expoConfig, (modConfig) => {
+    AndroidConfig.BuildProperties.updateAndroidBuildProperty(
+      modConfig.modResults,
+      'expo.gif.enabled',
+      'false',
+    );
+    return modConfig;
+  });
 };
