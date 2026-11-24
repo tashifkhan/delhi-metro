@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 
 from clients.ncrtc import NCRTCClient, ncrtc_client
 from main import app
+from schemas.journey import RouteStrategy
+from services.ncrtc.journey import plan_journey
 from services.ncrtc.catalog import parse_stations
 from services.ncrtc.fare import _parse_quote
 
@@ -97,3 +99,38 @@ class NCRTCRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(stale.stale)
         self.assertEqual(stale.fetched_at, first.fetched_at)
         self.assertIs(cached, stale)
+
+
+    async def test_delhi_to_meerut_local_station_changes_lines(self):
+        route = recorded("route-info")
+        route[0]["routeInfo"] = [
+            row for row in route[0]["routeInfo"]
+            if int(row["stationInfo"]["code"][1:]) <= 12
+        ]
+        fare = recorded("fare-v3-skk-gzb")
+        original_client = httpx.AsyncClient
+
+        def upstream(request):
+            path = request.url.path
+            if path.endswith("/stations"):
+                data = recorded("stations")
+            elif path.endswith("/routes/info"):
+                self.assertEqual(request.url.params["tst"], "15")
+                data = route
+            else:
+                data = fare
+            return httpx.Response(200, json=data)
+
+        with patch("clients.ncrtc.httpx.AsyncClient", side_effect=lambda **kwargs:
+                   original_client(transport=httpx.MockTransport(upstream), **kwargs)), patch.multiple(
+                       ncrtc_client, cache={}, expiry={}, locks={},
+                   ):
+            plan = await plan_journey(
+                from_station_code="Z00", to_station_code="A12",
+                strategy=RouteStrategy.LEAST_DISTANCE,
+            )
+        self.assertEqual([leg.line_name for leg in plan.legs], ["Namo Bharat", "Meerut Metro"])
+        self.assertEqual(plan.legs[0].to_station_code, "A10")
+        self.assertEqual(plan.legs[1].from_station_code, "A10")
+        self.assertEqual(plan.legs[1].to_station_code, "A12")
+        self.assertEqual(plan.fare.model_dump(by_alias=True)["classes"][1]["class"], "premium")

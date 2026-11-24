@@ -11,8 +11,8 @@ from schemas.station import StationByLineItem
 
 JOURNEY = "/commons/journey"
 STATION_CODES = frozenset(["Z00", "AS2", *(f"A{i:02}" for i in range(1, 22))])
-# Unverified until a full-day frequency capture identifies the stopping pattern.
-NAMO_BHARAT_MEERUT_STOPS = frozenset({"A10", "A17", "A21"})
+# Unverified until a full-day capture. A13 was observed during the short capture.
+NAMO_BHARAT_MEERUT_STOPS = frozenset({"A10", "A13", "A17", "A21"})
 MEERUT_CODES = frozenset(f"A{i:02}" for i in range(10, 22))
 LINES = (
     MetroLine(id=1, name="Namo Bharat", line_code="RRTS", line_color="Orange",
