@@ -30,6 +30,8 @@ module.exports = ({ config }) => {
             enableMinifyInReleaseBuilds: true,
             enableShrinkResourcesInReleaseBuilds: true,
             enableBundleCompression: false,
+            // Compress native libraries in the APK for direct downloads.
+            useLegacyPackaging: true,
             // Expo keeps this class name, and SQLite JNI also calls its constructor.
             extraProguardRules:
               '-keepclassmembers class expo.modules.sqlite.InvalidConvertibleException { public <init>(java.lang.String); }',
