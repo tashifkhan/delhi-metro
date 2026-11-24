@@ -32,22 +32,30 @@ class FareQuote(BaseModel):
 
     def classes_for(self, premium: bool) -> list[FareClass]:
         amounts = {quote.classType: quote.txnAmount for quote in self.fare}
-        classes = [FareClass.model_validate({"class": "standard", "amount": amounts[2]})]
+        classes = [
+            FareClass.model_validate({"class": "standard", "amount": amounts[2]})
+        ]
         if premium and self.isPremiumClassAvailable and 1 in amounts:
-            classes.append(FareClass.model_validate({"class": "premium", "amount": amounts[1]}))
+            classes.append(
+                FareClass.model_validate({"class": "premium", "amount": amounts[1]})
+            )
         return classes
 
 
 def _parse_quote(payload: object) -> FareQuote:
     quote = FareQuote.model_validate(payload)
-    if 2 not in {item.classType for item in quote.fare} or quote.tripSummary.distance.unit != "m":
+    if (
+        2 not in {item.classType for item in quote.fare}
+        or quote.tripSummary.distance.unit != "m"
+    ):
         raise ValueError("NCRTC fare requires a standard amount and distance in metres")
     return quote
 
 
 async def get_fare(origin: Station, destination: Station) -> FareQuote:
     snapshot = await ncrtc_client.get(
-        FARE_PATH, _parse_quote,
+        FARE_PATH,
+        _parse_quote,
         params={"fst": origin.id, "tst": destination.id, "jc": 2, "tc": 1, "not": 1},
     )
     return snapshot.data
@@ -75,6 +83,8 @@ async def fare_matrix(class_type: Literal[1, 2]) -> list[MatrixFare]:
         return rows
 
     snapshot = await ncrtc_client.get(
-        f"{JOURNEY}/fare-details", parse, params={"jc": class_type},
+        f"{JOURNEY}/fare-details",
+        parse,
+        params={"jc": class_type},
     )
     return snapshot.data

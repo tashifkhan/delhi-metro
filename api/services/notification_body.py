@@ -35,7 +35,11 @@ def body_blocks(content: str, base_url: str) -> list[NotificationBodyBlock]:
             except ValueError:
                 parts = None
             if parts and parts.scheme in {"https", "http"} and parts.netloc:
-                label = " ".join(" ".join(node.itertext()).split()) or node.get("title") or href
+                label = (
+                    " ".join(" ".join(node.itertext()).split())
+                    or node.get("title")
+                    or href
+                )
                 flush(kind)
                 result.append(NotificationBodyBlock(type="link", text=label, href=href))
                 return
@@ -43,7 +47,9 @@ def body_blocks(content: str, base_url: str) -> list[NotificationBodyBlock]:
         block = tag in _BOUNDARIES or tag in _HEADINGS or tag == "li"
         if block:
             flush(kind)
-        child_kind = "heading" if tag in _HEADINGS else "list_item" if tag == "li" else kind
+        child_kind = (
+            "heading" if tag in _HEADINGS else "list_item" if tag == "li" else kind
+        )
         if node.text:
             pending.append(node.text)
         if tag == "img" and node.get("alt"):

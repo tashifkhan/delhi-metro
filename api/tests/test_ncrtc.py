@@ -39,7 +39,11 @@ class NCRTCProviderTests(unittest.TestCase):
         def upstream(request):
             path = request.url.path.removeprefix("/commons/journey/")
             if path == "app-media":
-                name = "app-media-map" if request.url.params["cd"] == "namoBharatWebMap" else "app-media-dmrc"
+                name = (
+                    "app-media-map"
+                    if request.url.params["cd"] == "namoBharatWebMap"
+                    else "app-media-dmrc"
+                )
             else:
                 name = fixtures[path]
             if path == "trains/v2/frequency":
@@ -50,9 +54,17 @@ class NCRTCProviderTests(unittest.TestCase):
             return original_client(transport=httpx.MockTransport(upstream), **kwargs)
 
         original_client = httpx.AsyncClient
-        with patch("clients.ncrtc.httpx.AsyncClient", side_effect=mock_client), patch.multiple(
-            ncrtc_client, cache={}, expiry={}, locks={},
-        ), TestClient(app) as client:
+        with (
+            patch("clients.ncrtc.httpx.AsyncClient", side_effect=mock_client),
+            patch.multiple(
+                ncrtc_client,
+                cache={},
+                expiry={},
+                locks={},
+            ),
+            TestClient(app) as client,
+        ):
+
             def get(path):
                 response = client.get("/api/v1/ncrtc/" + path)
                 self.assertEqual(response.status_code, 200, response.text)
@@ -60,7 +72,9 @@ class NCRTCProviderTests(unittest.TestCase):
 
             self.assertEqual(len(get("lines/RRTS/stations")), 23)
             self.assertEqual(len(get("lines/MRTS/stations")), 12)
-            self.assertEqual(get("stations/search?query=duhai")[1]["station_code"], "AS2")
+            self.assertEqual(
+                get("stations/search?query=duhai")[1]["station_code"], "AS2"
+            )
             station = get("stations/Z00")
             self.assertTrue(station["has_parking"])
             self.assertTrue(station["gates"] and station["first_last_train"])
@@ -73,8 +87,10 @@ class NCRTCProviderTests(unittest.TestCase):
 
     def test_fare_classes_follow_service(self):
         quote = _parse_quote(recorded("fare-v3-skk-gzb")["data"])
-        self.assertEqual([(fare.name, fare.amount) for fare in quote.classes_for(True)],
-                         [("standard", 80), ("premium", 95)])
+        self.assertEqual(
+            [(fare.name, fare.amount) for fare in quote.classes_for(True)],
+            [("standard", 80), ("premium", 95)],
+        )
         self.assertEqual(len(quote.classes_for(False)), 1)
 
 
@@ -89,8 +105,12 @@ class NCRTCRefreshTests(unittest.IsolatedAsyncioTestCase):
         def respond(_):
             return httpx.Response(200, json=next(responses))
 
-        with patch("clients.ncrtc.httpx.AsyncClient", side_effect=lambda **kwargs:
-                   original_client(transport=httpx.MockTransport(respond), **kwargs)):
+        with patch(
+            "clients.ncrtc.httpx.AsyncClient",
+            side_effect=lambda **kwargs: original_client(
+                transport=httpx.MockTransport(respond), **kwargs
+            ),
+        ):
             first = await client.get("/stations", parse_stations, ttl=0, retry=True)
             stale = await client.get("/stations", parse_stations, ttl=0, retry=True)
             cached = await client.get("/stations", parse_stations, ttl=0, retry=True)
@@ -100,11 +120,11 @@ class NCRTCRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stale.fetched_at, first.fetched_at)
         self.assertIs(cached, stale)
 
-
     async def test_delhi_to_meerut_local_station_changes_lines(self):
         route = recorded("route-info")
         route[0]["routeInfo"] = [
-            row for row in route[0]["routeInfo"]
+            row
+            for row in route[0]["routeInfo"]
             if int(row["stationInfo"]["code"][1:]) <= 12
         ]
         fare = recorded("fare-v3-skk-gzb")
@@ -121,16 +141,31 @@ class NCRTCRefreshTests(unittest.IsolatedAsyncioTestCase):
                 data = fare
             return httpx.Response(200, json=data)
 
-        with patch("clients.ncrtc.httpx.AsyncClient", side_effect=lambda **kwargs:
-                   original_client(transport=httpx.MockTransport(upstream), **kwargs)), patch.multiple(
-                       ncrtc_client, cache={}, expiry={}, locks={},
-                   ):
+        with (
+            patch(
+                "clients.ncrtc.httpx.AsyncClient",
+                side_effect=lambda **kwargs: original_client(
+                    transport=httpx.MockTransport(upstream), **kwargs
+                ),
+            ),
+            patch.multiple(
+                ncrtc_client,
+                cache={},
+                expiry={},
+                locks={},
+            ),
+        ):
             plan = await plan_journey(
-                from_station_code="Z00", to_station_code="A12",
+                from_station_code="Z00",
+                to_station_code="A12",
                 strategy=RouteStrategy.LEAST_DISTANCE,
             )
-        self.assertEqual([leg.line_name for leg in plan.legs], ["Namo Bharat", "Meerut Metro"])
+        self.assertEqual(
+            [leg.line_name for leg in plan.legs], ["Namo Bharat", "Meerut Metro"]
+        )
         self.assertEqual(plan.legs[0].to_station_code, "A10")
         self.assertEqual(plan.legs[1].from_station_code, "A10")
         self.assertEqual(plan.legs[1].to_station_code, "A12")
-        self.assertEqual(plan.fare.model_dump(by_alias=True)["classes"][1]["class"], "premium")
+        self.assertEqual(
+            plan.fare.model_dump(by_alias=True)["classes"][1]["class"], "premium"
+        )

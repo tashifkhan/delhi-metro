@@ -1,6 +1,6 @@
 """Unified journey planner models served by the v2 API.
 
-Every planner service (Sarthi, legacy DMRC, and NMRC) normalizes into these
+Every planner service normalizes into these
 models, so a client sees one contract regardless of which upstream answered.
 Fields that only one upstream can supply are optional and documented as such.
 """
@@ -101,9 +101,8 @@ class PlannedFare(BaseModel):
     breakdown: list[NetworkFare] = Field(
         default_factory=list,
         description=(
-            "Per-network split, set only on a journey spanning both networks. "
-            "Delhi Metro and Noida Metro fares are not integrated, so the "
-            "totals above are the sum of two separate tickets."
+            "Per-network fare split for a journey spanning networks. Each "
+            "operator charges its own fare."
         ),
     )
 
@@ -226,12 +225,12 @@ class WhatsAppBooking(BaseModel):
 
 
 class PlannedJourney(BaseModel):
-    """A journey plan normalized across both upstreams."""
+    """A journey plan normalized across metro operators."""
 
     source: JourneySource = Field(
         ...,
         description=(
-            "Upstream that answered, or `combined` when the journey spans both "
+            "Upstream that answered, or `combined` when the journey spans multiple "
             "networks and each leg carries its own `source`."
         ),
     )

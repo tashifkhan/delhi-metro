@@ -67,4 +67,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.duration_minutes <= 0:
         parser.error("--duration-minutes must be positive")
-    args.output.write_text(json.dumps(asyncio.run(capture(args.duration_minutes)), indent=2) + "\n")
+    args.output.write_text(
+        json.dumps(asyncio.run(capture(args.duration_minutes)), indent=2) + "\n"
+    )

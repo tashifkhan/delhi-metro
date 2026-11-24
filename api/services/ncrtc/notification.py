@@ -36,8 +36,10 @@ _notice_list = TypeAdapter(list[Notice])
 async def _notices():
     paths = ("web/notifications", "app-banners", "statics/news")
     snapshots = await asyncio.gather(
-        *(ncrtc_client.get(f"{JOURNEY}/{path}", _notice_list.validate_python, ttl=900)
-          for path in paths),
+        *(
+            ncrtc_client.get(f"{JOURNEY}/{path}", _notice_list.validate_python, ttl=900)
+            for path in paths
+        ),
         return_exceptions=True,
     )
     unique = {}
@@ -67,9 +69,9 @@ async def list_notifications() -> list[NCRTCPassengerNotification]:
             id=int(slug[6:], 16),
             title=title,
             date=row.date or "",
-            image=AssetImage(title=title, file=image) if (
-                image := (row.images or {}).get("png")
-            ) else None,
+            image=AssetImage(title=title, file=image)
+            if (image := (row.images or {}).get("png"))
+            else None,
             link_to="internal",
             link_to_outside_url=url,
             link_to_internal_page=slug,
@@ -89,7 +91,10 @@ async def get_notification_detail(slug: str) -> PassengerNotificationDetail:
     if url:
         content += f'<p><a href="{escape(url, quote=True)}">{escape(title)}</a></p>'
     return PassengerNotificationDetail(
-        title=title, content=content, page_slug=slug,
+        title=title,
+        content=content,
+        page_slug=slug,
         body_blocks=body_blocks(content, ROOT),
-        stale=snapshot.stale, fetched_at=snapshot.fetched_at,
+        stale=snapshot.stale,
+        fetched_at=snapshot.fetched_at,
     )

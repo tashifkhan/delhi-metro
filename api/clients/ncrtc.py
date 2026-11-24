@@ -9,6 +9,7 @@ import httpx
 from pydantic import ValidationError
 
 from core.errors import UpstreamApiError
+from core.upstream_pacing import pace_request
 
 ROOT = "https://namobharat.ncrtc.in"
 STATIC_TTL = 86400
@@ -51,6 +52,7 @@ class NCRTCClient:
                             "Accept": "application/json",
                         },
                     ) as client:
+                        await pace_request()
                         response = await client.get(path, params=params)
                         response.raise_for_status()
                         payload = response.json()
@@ -62,7 +64,13 @@ class NCRTCClient:
                     self.cache[key] = snapshot
                     self.expiry[key] = monotonic() + ttl
                     return snapshot
-                except (httpx.HTTPError, ValidationError, ValueError, KeyError, TypeError) as exc:
+                except (
+                    httpx.HTTPError,
+                    ValidationError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                ) as exc:
                     failure = exc
 
             self.expiry[key] = monotonic() + LIVE_TTL

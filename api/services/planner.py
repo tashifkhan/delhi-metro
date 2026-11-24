@@ -34,7 +34,12 @@ from services.dmrc import sarthi as sarthi_planner
 from services.interchange import NetworkInterchange, find_interchanges
 from services.ncrtc import journey as ncrtc_planner
 from services.ncrtc.catalog import STATION_CODES
-from services.smart_card import combined_card_fare, local_departure, smart_card_fare
+from services.smart_card import (
+    combined_card_fare,
+    is_airport_leg,
+    local_departure,
+    smart_card_fare,
+)
 from services.nmrc.catalog import get_station_catalog as get_nmrc_catalog
 
 logger = logging.getLogger(__name__)
@@ -239,11 +244,15 @@ async def _plan_on_network(
     elif network is MetroNetwork.NCRTC:
         return await ncrtc_planner.plan_journey(**kwargs)
     else:
-        plan = await _plan_on_dmrc(**kwargs, exclude_airport_line=exclude_airport_line, source=source)
+        plan = await _plan_on_dmrc(
+            **kwargs, exclude_airport_line=exclude_airport_line, source=source
+        )
     if plan.fare.smart_card is None:
         plan.fare.smart_card = smart_card_fare(
-            plan.fare, network, journey_time,
-            airport_line=any("airport" in leg.line_name.casefold() for leg in plan.legs),
+            plan.fare,
+            network,
+            journey_time,
+            airport_line=any(is_airport_leg(leg) for leg in plan.legs),
         )
     return plan
 
@@ -270,10 +279,17 @@ async def _plan_cross_network(
     )
     departure = local_departure(journey_time)
     key = (
-        from_network, from_code, to_network, to_code, strategy,
-        departure.replace(second=0, microsecond=0) if journey_time is not None
+        from_network,
+        from_code,
+        to_network,
+        to_code,
+        strategy,
+        departure.replace(second=0, microsecond=0)
+        if journey_time is not None
         else departure.replace(minute=0, second=0, microsecond=0),
-        exclude_airport_line, source, settings.sarthi_enabled,
+        exclude_airport_line,
+        source,
+        settings.sarthi_enabled,
     )
     cached = _cross_cache.get(key)
     if cached and monotonic() < cached[0]:
@@ -282,8 +298,14 @@ async def _plan_cross_network(
 
     async def compute() -> PlannedJourney:
         plan = await _find_fastest(
-            from_code, to_code, from_network, to_network, strategy,
-            journey_time, exclude_airport_line, source,
+            from_code,
+            to_code,
+            from_network,
+            to_network,
+            strategy,
+            journey_time,
+            exclude_airport_line,
+            source,
         )
         _cross_cache[key] = (monotonic() + _CROSS_TTL_SECONDS, plan)
         _cross_cache.move_to_end(key)
@@ -318,28 +340,41 @@ async def _find_fastest(
     networks = [from_network, to_network]
     if MetroNetwork.DMRC not in networks:
         networks.insert(1, MetroNetwork.DMRC)
-    connections = [
-        find_interchanges(a, b) for a, b in zip(networks, networks[1:])
-    ]
+    connections = [find_interchanges(a, b) for a, b in zip(networks, networks[1:])]
     if not all(connections):
         raise ApiRequestError(
-            f"No interchange links {from_network.value} and {to_network.value}", 400,
+            f"No interchange links {from_network.value} and {to_network.value}",
+            400,
         )
 
     rides: dict[tuple[MetroNetwork, str, str], asyncio.Task[PlannedJourney]] = {}
 
-    async def stitch(links: tuple[NetworkInterchange, ...]) -> tuple[float, PlannedJourney]:
-        starts = [from_code] + [link.code_for(network) for link, network in zip(links, networks[1:])]
-        ends = [link.code_for(network) for link, network in zip(links, networks)] + [to_code]
+    async def stitch(
+        links: tuple[NetworkInterchange, ...],
+    ) -> tuple[float, PlannedJourney]:
+        starts = [from_code] + [
+            link.code_for(network) for link, network in zip(links, networks[1:])
+        ]
+        ends = [link.code_for(network) for link, network in zip(links, networks)] + [
+            to_code
+        ]
         needed = []
         for network, origin, destination in zip(networks, starts, ends, strict=True):
             ride = None
             if origin != destination:
                 key = (network, origin, destination)
                 if key not in rides:
-                    rides[key] = asyncio.create_task(_plan_on_network(
-                        network, origin, destination, strategy, journey_time, exclude_airport_line, source,
-                    ))
+                    rides[key] = asyncio.create_task(
+                        _plan_on_network(
+                            network,
+                            origin,
+                            destination,
+                            strategy,
+                            journey_time,
+                            exclude_airport_line,
+                            source,
+                        )
+                    )
                 ride = rides[key]
             needed.append(ride)
 
@@ -355,23 +390,34 @@ async def _find_fastest(
                 link = links[index - 1]
                 previous_network = networks[index - 1]
                 legs.append(_transfer_leg(link, previous_network))
-                interchanges.append(PlannedInterchange(
-                    station=link.name_for(previous_network), minutes=link.walk_minutes,
-                ))
+                interchanges.append(
+                    PlannedInterchange(
+                        station=link.name_for(previous_network),
+                        minutes=link.walk_minutes,
+                    )
+                )
                 total_minutes += link.walk_minutes
             if half is None:
                 continue
             minutes = _duration_minutes(half.total_time)
             if minutes is None:
-                raise UpstreamApiError(f"{network.value} returned an invalid journey duration")
+                raise UpstreamApiError(
+                    f"{network.value} returned an invalid journey duration"
+                )
             total_minutes += minutes
-            legs.extend(leg.model_copy(update={"network": network, "source": half.source})
-                        for leg in half.legs)
+            legs.extend(
+                leg.model_copy(update={"network": network, "source": half.source})
+                for leg in half.legs
+            )
             interchanges.extend(half.interchanges)
-            fares.append(NetworkFare(
-                network=network, normal=half.fare.normal,
-                special=half.fare.special, applicable=half.fare.applicable,
-            ))
+            fares.append(
+                NetworkFare(
+                    network=network,
+                    normal=half.fare.normal,
+                    special=half.fare.special,
+                    applicable=half.fare.applicable,
+                )
+            )
             if half.fallback_reason:
                 fallback_reasons.append(half.fallback_reason)
 
@@ -379,16 +425,28 @@ async def _find_fastest(
         normal = sum(fare.normal for fare in fares)
         applicable = _sum_optional([fare.applicable for fare in fares])
         special = _sum_optional([fare.special for fare in fares])
-        rail_fare = next((half.fare for half in planned if half.source is JourneySource.NCRTC), None)
+        rail_fare = next(
+            (half.fare for half in planned if half.source is JourneySource.NCRTC), None
+        )
         classes = []
         if rail_fare is not None:
             other_amount = normal - rail_fare.normal
-            classes = [FareClass.model_validate({"class": item.name, "amount": item.amount + other_amount})
-                       for item in rail_fare.classes]
+            classes = [
+                FareClass.model_validate(
+                    {"class": item.name, "amount": item.amount + other_amount}
+                )
+                for item in rail_fare.classes
+            ]
             if applicable is not None:
-                applicable = sum(fare.applicable if fare.applicable is not None else fare.normal for fare in fares)
+                applicable = sum(
+                    fare.applicable if fare.applicable is not None else fare.normal
+                    for fare in fares
+                )
             if special is not None:
-                special = sum(fare.special if fare.special is not None else fare.normal for fare in fares)
+                special = sum(
+                    fare.special if fare.special is not None else fare.normal
+                    for fare in fares
+                )
         distance = _sum_optional([half.total_distance_km for half in planned])
         return total_minutes, PlannedJourney(
             source=JourneySource.COMBINED,
@@ -397,28 +455,43 @@ async def _find_fastest(
             fallback_reason="; ".join(fallback_reasons) or None,
             strategy=strategy,
             exclude_airport_line=any(half.exclude_airport_line for half in planned),
-            origin=halves[0].origin if halves[0] else _interchange_station(links[0], from_network),
-            destination=halves[-1].destination if halves[-1] else _interchange_station(links[-1], to_network),
+            origin=halves[0].origin
+            if halves[0]
+            else _interchange_station(links[0], from_network),
+            destination=halves[-1].destination
+            if halves[-1]
+            else _interchange_station(links[-1], to_network),
             station_count=sum(half.station_count for half in planned),
             total_time=_format_minutes(total_minutes),
             total_distance_km=round(distance, 3) if distance is not None else None,
-            fare=PlannedFare(normal=normal, special=special, applicable=applicable,
-                             breakdown=fares, classes=classes,
-                             smart_card=combined_card_fare([half.fare for half in planned],
-                                                           local_departure(journey_time))),
+            fare=PlannedFare(
+                normal=normal,
+                special=special,
+                applicable=applicable,
+                breakdown=fares,
+                classes=classes,
+                smart_card=combined_card_fare(
+                    [half.fare for half in planned], local_departure(journey_time)
+                ),
+            ),
             legs=legs,
             interchanges=interchanges,
             metro_service=halves[0].metro_service if halves[0] else None,
-            service_available=all(half.service_available is not False for half in planned),
+            service_available=all(
+                half.service_available is not False for half in planned
+            ),
             ticket_available=False,
             bookings=bookings_for(networks),
         )
 
     outcomes = await asyncio.gather(
-        *(stitch(links) for links in product(*connections)), return_exceptions=True,
+        *(stitch(links) for links in product(*connections)),
+        return_exceptions=True,
     )
     for outcome in outcomes:
-        if isinstance(outcome, BaseException) and not isinstance(outcome, (ApiRequestError, UpstreamApiError)):
+        if isinstance(outcome, BaseException) and not isinstance(
+            outcome, (ApiRequestError, UpstreamApiError)
+        ):
             raise outcome
     plans = [outcome for outcome in outcomes if not isinstance(outcome, BaseException)]
     if plans:
@@ -442,11 +515,19 @@ async def plan_journey(
     )
     if from_network and to_network and from_network is not to_network:
         if source not in {None, JourneySource.SARTHI, JourneySource.DMRC}:
-            raise ApiRequestError(f"Source '{source.value}' cannot plan a journey that crosses networks", 400)
+            raise ApiRequestError(
+                f"Source '{source.value}' cannot plan a journey that crosses networks",
+                400,
+            )
         return await _plan_cross_network(
-            from_station_code=from_station_code, to_station_code=to_station_code,
-            from_network=from_network, to_network=to_network, strategy=strategy,
-            journey_time=journey_time, exclude_airport_line=exclude_airport_line, source=source,
+            from_station_code=from_station_code,
+            to_station_code=to_station_code,
+            from_network=from_network,
+            to_network=to_network,
+            strategy=strategy,
+            journey_time=journey_time,
+            exclude_airport_line=exclude_airport_line,
+            source=source,
         )
 
     resolved_network = from_network or to_network or network
@@ -456,9 +537,17 @@ async def plan_journey(
         MetroNetwork.NCRTC: {None, JourneySource.NCRTC},
     }
     if source not in allowed[resolved_network]:
-        raise ApiRequestError(f"Source '{source.value}' cannot plan a {resolved_network.value} journey", 400)
+        raise ApiRequestError(
+            f"Source '{source.value}' cannot plan a {resolved_network.value} journey",
+            400,
+        )
     plan = await _plan_on_network(
-        resolved_network, from_station_code, to_station_code, strategy,
-        journey_time, exclude_airport_line, source,
+        resolved_network,
+        from_station_code,
+        to_station_code,
+        strategy,
+        journey_time,
+        exclude_airport_line,
+        source,
     )
     return _stamp_network(plan, resolved_network)

@@ -49,22 +49,31 @@ class ParkingCharges(BaseModel):
 
 def validate(model):
     adapter = TypeAdapter(model)
-    return lambda payload: adapter.dump_python(adapter.validate_python(payload), mode="json")
+    return lambda payload: adapter.dump_python(
+        adapter.validate_python(payload), mode="json"
+    )
 
 
 async def next_trains(code):
     station = await resolve(code)
-    return await ncrtc_client.get(f"{JOURNEY}/trains/v2/frequency", validate(Frequency),
-                                  params={"fst": station.id, "mts": 30}, ttl=LIVE_TTL)
+    return await ncrtc_client.get(
+        f"{JOURNEY}/trains/v2/frequency",
+        validate(Frequency),
+        params={"fst": station.id, "mts": 30},
+        ttl=LIVE_TTL,
+    )
 
 
 async def live_trains():
-    return await ncrtc_client.get(f"{JOURNEY}/trains/v3/live", validate(LiveTrains), ttl=LIVE_TTL)
+    return await ncrtc_client.get(
+        f"{JOURNEY}/trains/v3/live", validate(LiveTrains), ttl=LIVE_TTL
+    )
 
 
 async def parking_live():
-    return await ncrtc_client.get(f"{JOURNEY}/parking/v1/live", validate(list[ParkingStation]),
-                                  ttl=LIVE_TTL)
+    return await ncrtc_client.get(
+        f"{JOURNEY}/parking/v1/live", validate(list[ParkingStation]), ttl=LIVE_TTL
+    )
 
 
 async def parking():
@@ -75,6 +84,9 @@ async def parking():
     return {
         "data": {"live": live.data, "charges": charges.data},
         "stale": live.stale or charges.stale,
-        "fetched_at": min(item.fetched_at for item in (live, charges)
-                          if item.stale or not (live.stale or charges.stale)),
+        "fetched_at": min(
+            item.fetched_at
+            for item in (live, charges)
+            if item.stale or not (live.stale or charges.stale)
+        ),
     }

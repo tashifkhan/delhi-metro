@@ -1,10 +1,11 @@
 """NCRTC station identities and line membership."""
 
 from collections.abc import MutableMapping
+from datetime import datetime
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-from clients.ncrtc import ncrtc_client
+from clients.ncrtc import Snapshot, ncrtc_client
 from core.errors import ApiRequestError
 from schemas.line import MetroLine, StationLineBadge
 from schemas.station import StationByLineItem
@@ -15,12 +16,28 @@ STATION_CODES = frozenset(["Z00", "AS2", *(f"A{i:02}" for i in range(1, 22))])
 NAMO_BHARAT_MEERUT_STOPS = frozenset({"A10", "A13", "A17", "A21"})
 MEERUT_CODES = frozenset(f"A{i:02}" for i in range(10, 22))
 LINES = (
-    MetroLine(id=1, name="Namo Bharat", line_code="RRTS", line_color="Orange",
-              primary_color_code="#E86E25", class_primary="rrts",
-              start_station="Sarai Kale Khan", end_station="Modipuram", status="Operational"),
-    MetroLine(id=2, name="Meerut Metro", line_code="MRTS", line_color="Blue",
-              primary_color_code="#2955A5", class_primary="mrts",
-              start_station="Meerut South", end_station="Modipuram", status="Operational"),
+    MetroLine(
+        id=1,
+        name="Namo Bharat",
+        line_code="RRTS",
+        line_color="Orange",
+        primary_color_code="#E86E25",
+        class_primary="rrts",
+        start_station="Sarai Kale Khan",
+        end_station="Modipuram",
+        status="Operational",
+    ),
+    MetroLine(
+        id=2,
+        name="Meerut Metro",
+        line_code="MRTS",
+        line_color="Blue",
+        primary_color_code="#2955A5",
+        class_primary="mrts",
+        start_station="Meerut South",
+        end_station="Modipuram",
+        status="Operational",
+    ),
 )
 
 
@@ -35,7 +52,9 @@ class Station(BaseModel):
 
 def parse_stations(payload):
     stations = TypeAdapter(list[Station]).validate_python(payload)
-    if {station.code for station in stations} != STATION_CODES or len(stations) != len(STATION_CODES):
+    if {station.code for station in stations} != STATION_CODES or len(stations) != len(
+        STATION_CODES
+    ):
         raise ValueError("Empty or duplicate NCRTC station catalog")
     if any(not station.name.strip() for station in stations):
         raise ValueError("NCRTC station catalog is missing names")
@@ -61,14 +80,28 @@ def lines_for(code):
     return list(LINES if code in MEERUT_CODES else LINES[:1])
 
 
-def station_item(station):
-    return StationByLineItem(
-        id=station.id, station_code=station.code, station_name=station.name,
-        status="Operational", interchange=station.code in NAMO_BHARAT_MEERUT_STOPS,
+class NCRTCStationByLineItem(StationByLineItem):
+    stale: bool
+    fetched_at: datetime
+
+
+def station_item(station: Station, snapshot: Snapshot) -> NCRTCStationByLineItem:
+    return NCRTCStationByLineItem(
+        stale=snapshot.stale,
+        fetched_at=snapshot.fetched_at,
+        id=station.id,
+        station_code=station.code,
+        station_name=station.name,
+        status="Operational",
+        interchange=station.code in NAMO_BHARAT_MEERUT_STOPS,
         metro_lines=[
-            StationLineBadge(line_id=line.id, line_code=line.line_code,
-                             line_name=line.name, line_color=line.line_color,
-                             primary_color_code=line.primary_color_code)
+            StationLineBadge(
+                line_id=line.id,
+                line_code=line.line_code,
+                line_name=line.name,
+                line_color=line.line_color,
+                primary_color_code=line.primary_color_code,
+            )
             for line in lines_for(station.code)
         ],
     )
@@ -78,7 +111,7 @@ async def search(
     query: str = "",
     line_code: str | None = None,
     response_headers: MutableMapping[str, str] | None = None,
-) -> list[StationByLineItem]:
+) -> list[NCRTCStationByLineItem]:
     line_code = line_code.upper() if line_code else None
     if line_code and line_code not in {line.line_code for line in LINES}:
         raise ApiRequestError(f"Unknown NCRTC line '{line_code}'", 404)
@@ -88,7 +121,15 @@ async def search(
         response_headers["X-NCRTC-Stale"] = str(snapshot.stale).lower()
         response_headers["X-NCRTC-Fetched-At"] = snapshot.fetched_at.isoformat()
     return [
-        station_item(station) for station in snapshot.data
-        if (not line_code or line_code in {line.line_code for line in lines_for(station.code)})
+        station_item(station, snapshot)
+        for station in snapshot.data
+        if (
+            not line_code
+            or line_code in {line.line_code for line in lines_for(station.code)}
+        )
         and (query in station.name.casefold() or query in station.code.casefold())
     ]
+
+
+async def stations_by_line(line_code: str) -> list[NCRTCStationByLineItem]:
+    return await search(line_code=line_code)
