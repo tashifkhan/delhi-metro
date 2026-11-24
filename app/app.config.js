@@ -1,0 +1,33 @@
+const ABI_VERSION_SUFFIX = {
+  'armeabi-v7a': 1,
+  'arm64-v8a': 2,
+};
+
+module.exports = ({ config }) => {
+  const abi = process.env.ANDROID_RELEASE_ABI;
+  if (abi && !Object.hasOwn(ABI_VERSION_SUFFIX, abi)) {
+    throw new Error(`Unknown Android release ABI: ${abi}`);
+  }
+
+  const android = { ...config.android };
+  if (abi) {
+    // F-Droid names APKs by package and versionCode. Prefer arm64 on devices that support both.
+    android.versionCode = android.versionCode * 10 + ABI_VERSION_SUFFIX[abi];
+  }
+
+  return {
+    ...config,
+    android,
+    plugins: [
+      ...config.plugins,
+      [
+        'expo-build-properties',
+        {
+          android: {
+            buildArchs: abi ? [abi] : Object.keys(ABI_VERSION_SUFFIX),
+          },
+        },
+      ],
+    ],
+  };
+};
