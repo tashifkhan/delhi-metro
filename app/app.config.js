@@ -25,6 +25,12 @@ module.exports = ({ config }) => {
         {
           android: {
             buildArchs: abi ? [abi] : Object.keys(ABI_VERSION_SUFFIX),
+            enableMinifyInReleaseBuilds: true,
+            enableShrinkResourcesInReleaseBuilds: true,
+            enableBundleCompression: false,
+            // Expo keeps this class name, and SQLite JNI also calls its constructor.
+            extraProguardRules:
+              '-keepclassmembers class expo.modules.sqlite.InvalidConvertibleException { public <init>(java.lang.String); }',
           },
         },
       ],
