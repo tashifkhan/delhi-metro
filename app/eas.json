@@ -12,8 +12,7 @@
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease"
-      },
-      "channel": "production"
+      }
     },
     "github-release-armeabi-v7a": {
       "extends": "github-release",
