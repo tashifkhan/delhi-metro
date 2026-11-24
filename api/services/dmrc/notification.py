@@ -7,6 +7,7 @@ from urllib.parse import quote
 from pydantic import TypeAdapter
 
 from clients.dmrc import dmrc_client
+from core.config import settings
 from core.errors import ApiRequestError
 from core.validation import validate_model, validate_with_adapter
 from schemas.notification import (
@@ -14,6 +15,8 @@ from schemas.notification import (
     PassengerNotificationDetail,
     PassengerPressReleaseDetail,
 )
+
+from services.notification_body import body_blocks
 
 _notification_adapter = TypeAdapter(list[PassengerNotification])
 
@@ -33,7 +36,9 @@ async def get_notification_detail(page_slug: str) -> PassengerNotificationDetail
     payload = await dmrc_client.get_json_list(f"corporate/{encoded_slug}/")
 
     if payload:
-        return validate_model(PassengerNotificationDetail, payload[0])
+        detail = validate_model(PassengerNotificationDetail, payload[0])
+        detail.body_blocks = body_blocks(detail.content, str(settings.dmrc_frontend_base_url))
+        return detail
 
     # DMRC's notification feed links press releases through
     # `/pages/{language}/pressrelease_details/{slug}`. Those records are not
@@ -58,5 +63,6 @@ async def get_notification_detail(page_slug: str) -> PassengerNotificationDetail
     return PassengerNotificationDetail(
         title=title,
         content=content,
+        body_blocks=body_blocks(content, str(settings.dmrc_frontend_base_url)),
         page_slug=press_release.page_slug,
     )

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from schemas.common import AssetImage
 
@@ -36,6 +37,12 @@ class NCRTCPassengerNotification(PassengerNotification):
     fetched_at: datetime
 
 
+class NotificationBodyBlock(BaseModel):
+    type: Literal["paragraph", "heading", "list_item", "link"]
+    text: str
+    href: str | None = None
+
+
 class PassengerNotificationDetail(BaseModel):
     """Normalized detail page linked from a passenger notification."""
 
@@ -44,6 +51,7 @@ class PassengerNotificationDetail(BaseModel):
     page_id: int | None = None
     title: str
     content: str
+    body_blocks: list[NotificationBodyBlock] = Field(default_factory=list)
     page_slug: str
     cover_photo: AssetImage | None = None
     seo_title: str | None = None

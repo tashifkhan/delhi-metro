@@ -34,6 +34,7 @@ from services.dmrc import sarthi as sarthi_planner
 from services.interchange import NetworkInterchange, find_interchanges
 from services.ncrtc import journey as ncrtc_planner
 from services.ncrtc.catalog import STATION_CODES
+from services.smart_card import combined_card_fare, local_departure, smart_card_fare
 from services.nmrc.catalog import get_station_catalog as get_nmrc_catalog
 
 logger = logging.getLogger(__name__)
@@ -234,10 +235,17 @@ async def _plan_on_network(
         "journey_time": journey_time,
     }
     if network is MetroNetwork.NMRC:
-        return await nmrc_planner.plan_journey(**kwargs)
-    if network is MetroNetwork.NCRTC:
+        plan = await nmrc_planner.plan_journey(**kwargs)
+    elif network is MetroNetwork.NCRTC:
         return await ncrtc_planner.plan_journey(**kwargs)
-    return await _plan_on_dmrc(**kwargs, exclude_airport_line=exclude_airport_line, source=source)
+    else:
+        plan = await _plan_on_dmrc(**kwargs, exclude_airport_line=exclude_airport_line, source=source)
+    if plan.fare.smart_card is None:
+        plan.fare.smart_card = smart_card_fare(
+            plan.fare, network, journey_time,
+            airport_line=any("airport" in leg.line_name.casefold() for leg in plan.legs),
+        )
+    return plan
 
 
 def _sum_optional(values: list[float | None]) -> float | None:
@@ -260,9 +268,12 @@ async def _plan_cross_network(
         _canonical_code(from_station_code, from_network),
         _canonical_code(to_station_code, to_network),
     )
+    departure = local_departure(journey_time)
     key = (
         from_network, from_code, to_network, to_code, strategy,
-        journey_time, exclude_airport_line, source, settings.sarthi_enabled,
+        departure.replace(second=0, microsecond=0) if journey_time is not None
+        else departure.replace(minute=0, second=0, microsecond=0),
+        exclude_airport_line, source, settings.sarthi_enabled,
     )
     cached = _cross_cache.get(key)
     if cached and monotonic() < cached[0]:
@@ -392,7 +403,9 @@ async def _find_fastest(
             total_time=_format_minutes(total_minutes),
             total_distance_km=round(distance, 3) if distance is not None else None,
             fare=PlannedFare(normal=normal, special=special, applicable=applicable,
-                             breakdown=fares, classes=classes),
+                             breakdown=fares, classes=classes,
+                             smart_card=combined_card_fare([half.fare for half in planned],
+                                                           local_departure(journey_time))),
             legs=legs,
             interchanges=interchanges,
             metro_service=halves[0].metro_service if halves[0] else None,

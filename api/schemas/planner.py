@@ -77,6 +77,13 @@ class FareClass(BaseModel):
     amount: float
 
 
+class SmartCardFare(BaseModel):
+    amount: float
+    off_peak: bool
+    rule: str
+    derived: Literal[True] = True
+
+
 class PlannedFare(BaseModel):
     """Fare for the journey in INR."""
 
@@ -89,6 +96,7 @@ class PlannedFare(BaseModel):
         default=None,
         description="Fare that applies at the requested time. Sarthi only.",
     )
+    smart_card: SmartCardFare | None = None
     classes: list[FareClass] = Field(default_factory=list)
     breakdown: list[NetworkFare] = Field(
         default_factory=list,

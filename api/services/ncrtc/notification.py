@@ -12,6 +12,7 @@ from core.errors import ApiRequestError, UpstreamApiError
 from schemas.common import AssetImage
 from schemas.notification import NCRTCPassengerNotification, PassengerNotificationDetail
 from services.ncrtc.catalog import JOURNEY
+from services.notification_body import body_blocks
 
 
 class Notice(BaseModel):
@@ -89,5 +90,6 @@ async def get_notification_detail(slug: str) -> PassengerNotificationDetail:
         content += f'<p><a href="{escape(url, quote=True)}">{escape(title)}</a></p>'
     return PassengerNotificationDetail(
         title=title, content=content, page_slug=slug,
+        body_blocks=body_blocks(content, ROOT),
         stale=snapshot.stale, fetched_at=snapshot.fetched_at,
     )
