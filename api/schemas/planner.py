@@ -8,6 +8,7 @@ Fields that only one upstream can supply are optional and documented as such.
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +21,7 @@ class JourneySource(str, Enum):
     SARTHI = "sarthi"
     DMRC = "dmrc"
     NMRC = "nmrc"
+    NCRTC = "ncrtc"
     COMBINED = "combined"
 
 
@@ -28,6 +30,7 @@ class MetroNetwork(str, Enum):
 
     DMRC = "dmrc"
     NMRC = "nmrc"
+    NCRTC = "ncrtc"
 
 
 class LegKind(str, Enum):
@@ -69,6 +72,11 @@ class NetworkFare(BaseModel):
     applicable: float | None = None
 
 
+class FareClass(BaseModel):
+    name: Literal["standard", "premium"] = Field(alias="class")
+    amount: float
+
+
 class PlannedFare(BaseModel):
     """Fare for the journey in INR."""
 
@@ -81,6 +89,7 @@ class PlannedFare(BaseModel):
         default=None,
         description="Fare that applies at the requested time. Sarthi only.",
     )
+    classes: list[FareClass] = Field(default_factory=list)
     breakdown: list[NetworkFare] = Field(
         default_factory=list,
         description=(

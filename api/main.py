@@ -19,7 +19,7 @@ from clients.nmrc import nmrc_client
 from clients.sarthi import sarthi_client
 from core.config import settings
 from core.errors import ApiRequestError, UpstreamApiError
-from routes import dmrc, health, nmrc, planner
+from routes import dmrc, health, ncrtc, nmrc, planner
 from routes.docs import docs_router
 from schemas.common import ApiErrorResponse
 
@@ -132,6 +132,7 @@ app.include_router(docs_router)
 app.include_router(health.router, prefix=API_V1_PREFIX)
 app.include_router(dmrc.router, prefix=API_V1_PREFIX)
 app.include_router(nmrc.router, prefix=API_V1_PREFIX)
+app.include_router(ncrtc.router, prefix=API_V1_PREFIX)
 
 app.include_router(planner.router, prefix=API_V2_PREFIX)
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict
 
 from schemas.common import AssetImage
@@ -27,6 +29,11 @@ class PassengerNotification(BaseModel):
     link_to_internal_page: str | None = None
     link_to_outside_url: str | None = None
     date: str
+
+
+class NCRTCPassengerNotification(PassengerNotification):
+    stale: bool = False
+    fetched_at: datetime
 
 
 class PassengerNotificationDetail(BaseModel):
