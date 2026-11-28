@@ -21,7 +21,12 @@ class Settings(BaseSettings):
         default=(
             "A typed REST API for Delhi NCR. Lines, stations, fares, routes, "
             "first and last trains, maps, and notifications for DMRC and NMRC, "
-            "plus a unified v2 planner that stitches both networks."
+            "plus a unified v2 planner that stitches both networks.\n\n"
+            "**This API runs the Delhi NCR Metro app.** "
+            "[Open the web app](https://ncr-metro.tashif.codes), or get it for Android on "
+            "[F-Droid](https://tashif.codes/fdroid) or as an "
+            "[APK](https://github.com/tashifkhan/delhi-metro/releases/latest). "
+            "API overview at [ncr-metro.tashif.codes/api](https://ncr-metro.tashif.codes/api)."
         )
     )
     debug: bool = Field(default=False)

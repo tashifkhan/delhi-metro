@@ -28,6 +28,9 @@ DESCRIPTION = (
 )
 REPO = "tashifkhan/delhi-metro"
 PLATFORM_KEY = "delhi-metro"
+APP_URL = "https://ncr-metro.tashif.codes"
+FDROID_URL = "https://tashif.codes/fdroid"
+RELEASES_URL = f"https://github.com/{REPO}/releases/latest"
 POSTHOG_PROXY_HOST = "https://eu.i.posthog.com"
 SITE_URL = "https://tashif.codes"
 
@@ -893,6 +896,7 @@ def _topbar(show_menu_btn: bool = True) -> str:
     <a href="/">Home</a>
     <a href="/docs">OpenAPI</a>
     <a href="/redoc">ReDoc</a>
+    <a href="{APP_URL}">App</a>
     <a class="icon" href="https://github.com/{REPO}" target="_blank" rel="noreferrer" title="View source on GitHub" aria-label="GitHub repository">{_GITHUB_ICON}</a>
     <a class="cta" href="/playground">Try it</a>
   </nav>
@@ -1203,6 +1207,16 @@ _PLAYGROUND_JS = r"""
 })();
 """
 
+_APP_CSS = """
+.appbox{margin:22px 0 4px;padding:16px 18px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r);background:var(--panel)}
+.appbox p{margin:0;color:var(--muted)}
+.appbox strong{color:var(--ink)}
+.appbox-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.appbox-links a{padding:7px 12px;border:1px solid var(--line-2);border-radius:var(--r);font-size:13.5px;font-weight:600;color:var(--ink)}
+.appbox-links a:hover{background:var(--panel-2)}
+.appbox-links a.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+"""
+
 _EXTRA_CSS = """
 .pg-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .pg-fields .pg-input-wrap{position:relative}
@@ -1345,6 +1359,14 @@ def _docs_html() -> str:
         <span class="chip">v1 + v2</span>
         <span class="chip">DMRC &middot; NMRC</span>
       </div>
+      <div class="appbox" role="note">
+        <p><strong>There's an app for this.</strong> The {PLATFORM} app runs on this API: plan a trip across DMRC, Noida and the Rapid Rail, see fares and first and last trains, and find the station nearest you on the network map.</p>
+        <div class="appbox-links">
+          <a class="primary" href="{APP_URL}">Open the web app</a>
+          <a href="{FDROID_URL}">Android on F-Droid</a>
+          <a href="{RELEASES_URL}">Android APK</a>
+        </div>
+      </div>
     </section>
 
     <div class="steps">
@@ -1443,7 +1465,7 @@ def _docs_html() -> str:
         '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>'
         '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>'
         f"<style>:root{{--accent:{ACCENT};}}</style>"
-        f"<style>{_BASE_CSS}</style></head><body>"
+        f"<style>{_BASE_CSS}{_APP_CSS}</style></head><body>"
         f"{body}<script>{_JS}</script>{_POSTHOG_SCRIPT}</body></html>"
     )
 

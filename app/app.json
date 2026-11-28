@@ -2,7 +2,7 @@
   "expo": {
     "name": "Delhi NCR Metro",
     "slug": "delhi-metro",
-    "version": "1.10.3",
+    "version": "1.11.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -25,7 +25,7 @@
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "codes.tashif.delhimetro",
-      "versionCode": 35
+      "versionCode": 36
     },
     "web": {
       "bundler": "metro",
@@ -44,6 +44,14 @@
         "expo-sqlite",
         {
           "enableFTS": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow $(PRODUCT_NAME) to find the metro station nearest you.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false
         }
       ],
       [

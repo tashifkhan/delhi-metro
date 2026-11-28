@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-11-28
+
+- The near-me button on the map finds your closest station in the Android and iOS apps too. It used to only recentre the map there. The app asks for location while it's open, never in the background.
+- ncr-metro.tashif.codes/api and the Swagger docs at /api/docs link the web app and the Android app.
+- Opening dmrc-rest-api.vercel.app in a browser now takes you to ncr-metro.tashif.codes. The apps keep calling the API there as before.
+
 ## [1.10.3] - 2026-11-27
 
 - Pinching to zoom keeps the spot between your fingers in place. Lifting one finger before the other used to shift the map, often upwards.
@@ -286,7 +292,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial public release: journey planner, station search, line status, network map, and service alerts for Delhi Metro.
 
-[Unreleased]: https://github.com/tashifkhan/delhi-metro/compare/v1.10.3...HEAD
+[Unreleased]: https://github.com/tashifkhan/delhi-metro/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/tashifkhan/delhi-metro/compare/v1.10.3...v1.11.0
 [1.10.3]: https://github.com/tashifkhan/delhi-metro/compare/v1.10.2...v1.10.3
 [1.10.2]: https://github.com/tashifkhan/delhi-metro/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/tashifkhan/delhi-metro/compare/v1.10.0...v1.10.1
