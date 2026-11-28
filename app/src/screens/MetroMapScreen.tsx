@@ -27,6 +27,7 @@ import { useLiveGeometry } from '../components/map/useLiveGeometry';
 import { BrandMark } from '../components/BrandMark';
 import { NetworkGeometryProvider } from '../components/map/NetworkGeometryContext';
 import { GOOD_ACCURACY_M, decide, roughDistance, type Fix } from '../components/map/locate';
+import { watchLocation } from '../components/map/deviceLocation';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useMetroNetwork } from '../network';
 import { emphasis, onColor, radius, spacing } from '../theme';
@@ -201,13 +202,6 @@ export function MetroMapScreen() {
 
   const handleNearMe = () => {
     haptics.press();
-    const geo = Platform.OS === 'web' && typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
-    // Native builds don't ship a location module, so the button recentres the
-    // map there instead of asking for a position it can't read.
-    if (!geo) {
-      mapRef.current?.reset();
-      return;
-    }
     if (stopWatching.current) return;
     setLocating(true);
     setLocateNote(null);
@@ -216,28 +210,25 @@ export function MetroMapScreen() {
     // few seconds, keep the most accurate fix, and stop early once it's good.
     let best: Fix | null = null;
     let done = false;
-    // Success, error and the timer can all end the watch; only the first counts.
+    // A fix, a failure and the timer can all end the watch; only the first counts.
     const finish = () => {
       if (done) return;
       done = true;
       finishLocating(best);
     };
-    const id = geo.watchPosition(
-      (position) => {
-        const fix: Fix = {
-          ...project(position.coords.latitude, position.coords.longitude),
-          accuracy: position.coords.accuracy,
-        };
-        if (!best || fix.accuracy < best.accuracy) best = fix;
-        setUserPoint(best);
-        if (best.accuracy <= GOOD_ACCURACY_M) finish();
-      },
-      finish,
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
-    );
-    const timer = setTimeout(finish, 8_000);
+    const stop = watchLocation((reading) => {
+      const fix: Fix = {
+        ...project(reading.latitude, reading.longitude),
+        accuracy: reading.accuracy,
+      };
+      if (!best || fix.accuracy < best.accuracy) best = fix;
+      setUserPoint(best);
+      if (best.accuracy <= GOOD_ACCURACY_M) finish();
+    }, finish);
+    // Long enough for a phone to answer the permission prompt and settle GPS.
+    const timer = setTimeout(finish, 12_000);
     stopWatching.current = () => {
-      geo.clearWatch(id);
+      stop();
       clearTimeout(timer);
     };
   };
@@ -411,7 +402,7 @@ export function MetroMapScreen() {
           <Touchable
             radius={look.style === 'material' ? 18 : look.radius.icon}
             onPress={handleNearMe}
-            accessibilityLabel={Platform.OS === 'web' ? 'Show stations near me' : 'Recentre the map'}
+            accessibilityLabel="Find the station nearest me"
             style={[styles.fab, { backgroundColor: theme.colors.primaryContainer }]}
           >
             <View style={styles.fabInner}>
