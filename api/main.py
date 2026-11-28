@@ -18,6 +18,7 @@ from clients.frontend import frontend_client
 from clients.nmrc import nmrc_client
 from clients.sarthi import sarthi_client
 from core.analytics import AnalyticsMiddleware
+from core.canonical import CanonicalHostMiddleware
 from core.config import settings
 from core.errors import ApiRequestError, UpstreamApiError
 from routes import dmrc, health, ncrtc, nmrc, offline_export, planner
@@ -102,6 +103,9 @@ app = FastAPI(
 # in production). Without it nothing is sent. wait=True: Vercel can freeze the
 # function once the response is out, which dropped background sends.
 app.add_middleware(AnalyticsMiddleware, api="delhi-metro", wait=True)
+
+# Browser visits to the vercel.app address go to ncr-metro.tashif.codes.
+app.add_middleware(CanonicalHostMiddleware)
 
 
 @app.exception_handler(UpstreamApiError)
