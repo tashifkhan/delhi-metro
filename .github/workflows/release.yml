@@ -11,6 +11,11 @@ name: Build and Release APK
 
 on:
   workflow_dispatch:
+    inputs:
+      skip_fdroid:
+        description: Skip the F-Droid dispatch for a batch import
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,6 +33,7 @@ jobs:
       # Fail before the EAS build. The F-Droid step used to be skipped when the
       # token was unset, which is how v1.7.0 released green but missed F-Droid.
       - name: Check F-Droid token
+        if: ${{ !inputs.skip_fdroid }}
         run: |
           if [ -z "$TASHIF_CODES_WORKFLOW_TOKEN" ]; then
             echo "::error::TASHIF_CODES_WORKFLOW_TOKEN is not set on this repo."
@@ -135,6 +141,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Trigger tashif.codes F-Droid publish
+        if: ${{ !inputs.skip_fdroid }}
         env:
           GH_TOKEN: ${{ env.TASHIF_CODES_WORKFLOW_TOKEN }}
         run: |

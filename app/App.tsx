@@ -19,9 +19,16 @@ import { RootTabs } from './src/navigation/RootTabs';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { navigationLinking } from './src/navigation/linking';
 import { MetroNetworkProvider, useMetroNetwork } from './src/network';
+import { setAppHandlesBack } from './modules/predictive-back';
 
 const container = createServiceContainer(apiClient);
 const navigationRef = createNavigationContainerRef<RootTabParamList>();
+
+// With nothing left to pop, Android takes the back gesture and previews the
+// return to the home screen. Otherwise React Native routes it to navigation.
+function syncPredictiveBack() {
+  if (navigationRef.isReady()) setAppHandlesBack(navigationRef.canGoBack());
+}
 
 function AppNavigation() {
   const { isLoaded } = useMetroNetwork();
@@ -52,7 +59,13 @@ function AppInner() {
       {onboarding ? (
         <OnboardingScreen />
       ) : settingsLoaded ? (
-        <NavigationContainer ref={navigationRef} theme={navTheme} linking={navigationLinking}>
+        <NavigationContainer
+          ref={navigationRef}
+          theme={navTheme}
+          linking={navigationLinking}
+          onReady={syncPredictiveBack}
+          onStateChange={syncPredictiveBack}
+        >
           <AppNavigation />
         </NavigationContainer>
       ) : (

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-01
+
+- On Android, swipe back from the app's main screen to preview the home screen before you leave.
+
 ## [1.11.0] - 2026-11-28
 
 - The near-me button on the map finds your closest station in the Android and iOS apps too. It used to only recentre the map there. The app asks for location while it's open, never in the background.
@@ -292,7 +296,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial public release: journey planner, station search, line status, network map, and service alerts for Delhi Metro.
 
-[Unreleased]: https://github.com/tashifkhan/delhi-metro/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/tashifkhan/delhi-metro/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/tashifkhan/delhi-metro/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/tashifkhan/delhi-metro/compare/v1.10.3...v1.11.0
 [1.10.3]: https://github.com/tashifkhan/delhi-metro/compare/v1.10.2...v1.10.3
 [1.10.2]: https://github.com/tashifkhan/delhi-metro/compare/v1.10.1...v1.10.2
