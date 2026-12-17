@@ -16,5 +16,8 @@ android {
 }
 
 dependencies {
+  implementation 'androidx.activity:activity-ktx:1.11.0'
   implementation 'com.facebook.react:react-android'
+  // StackPreview reads ScreenStack and Screen to draw the screen underneath.
+  implementation project(':react-native-screens')
 }

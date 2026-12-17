@@ -1,4 +1,4 @@
-# PredictiveBackModule reads this private field by name.
+# PredictiveBackModule finds ReactActivity's back callback by type.
 -keepclassmembers class com.facebook.react.ReactActivity {
-  private androidx.activity.OnBackPressedCallback mBackPressedCallback;
+    private final androidx.activity.OnBackPressedCallback *;
 }

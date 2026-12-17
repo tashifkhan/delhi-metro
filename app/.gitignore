@@ -43,3 +43,6 @@ yarn-error.*
 
 # Cloudflare
 .wrangler/
+
+# Gradle output from local Expo modules
+modules/*/android/build/
