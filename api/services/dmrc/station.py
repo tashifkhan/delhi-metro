@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from time import monotonic
+from dataclasses import dataclass
 from urllib.parse import quote
 
 from pydantic import TypeAdapter
 
 from clients.dmrc import dmrc_client
-from core.errors import UpstreamApiError
+from core.upstream_cache import UpstreamCache
 from core.validation import (
     normalize_dmrc_identifier,
     validate_model,
@@ -27,27 +27,26 @@ from services.dmrc.line import line_badge, list_lines
 _station_search_adapter = TypeAdapter(list[StationSearchResult])
 _station_by_line_adapter = TypeAdapter(list[StationByLineItem])
 
-# The badge map is derived from every line's station list, so it costs one
-# request per line to rebuild. Station-to-line mapping changes rarely.
-_BADGE_CACHE_TTL_SECONDS = 300.0
-_badge_cache: dict[str, list[StationLineBadge]] | None = None
-_badge_cache_expiry = 0.0
-_station_catalog_cache: list[StationSearchResult] | None = None
-_station_catalog_cache_expiry = 0.0
-_station_catalog_lock: asyncio.Lock | None = None
-_station_catalog_lock_loop_id: int | None = None
+_CATALOG_TTL_SECONDS = 5 * 60
+_CATALOG_STALE_SECONDS = 24 * 60 * 60
 
 
-def _get_station_catalog_lock() -> asyncio.Lock:
-    """Return a refresh lock bound to the current event loop."""
+@dataclass(frozen=True, slots=True)
+class _Catalog:
+    """Every station, and the line badges that search results are missing."""
 
-    global _station_catalog_lock, _station_catalog_lock_loop_id
+    stations: list[StationSearchResult]
+    badges: dict[str, list[StationLineBadge]]
 
-    loop_id = id(asyncio.get_running_loop())
-    if _station_catalog_lock is None or _station_catalog_lock_loop_id != loop_id:
-        _station_catalog_lock = asyncio.Lock()
-        _station_catalog_lock_loop_id = loop_id
-    return _station_catalog_lock
+
+# DMRC has 14 lines. The spare room is for unknown codes, which are also cached.
+_line_stations = UpstreamCache[list[StationByLineItem]](
+    ttl=_CATALOG_TTL_SECONDS, stale_for=_CATALOG_STALE_SECONDS, maxsize=32
+)
+# Rebuilding this costs one request per line.
+_catalog = UpstreamCache[_Catalog](
+    ttl=_CATALOG_TTL_SECONDS, stale_for=_CATALOG_STALE_SECONDS
+)
 
 
 def normalize_station_code(code: str) -> str:
@@ -59,10 +58,13 @@ def normalize_station_code(code: str) -> str:
 async def stations_by_line(line_code: str) -> list[StationByLineItem]:
     """Return the ordered station sequence for one line."""
 
-    payload = await dmrc_client.get_json_list(
-        f"station_by_line/{normalize_dmrc_identifier(line_code, label='Line code')}"
-    )
-    return validate_with_adapter(_station_by_line_adapter, payload)
+    code = normalize_dmrc_identifier(line_code, label="Line code")
+
+    async def fetch() -> list[StationByLineItem]:
+        payload = await dmrc_client.get_json_list(f"station_by_line/{code}")
+        return validate_with_adapter(_station_by_line_adapter, payload)
+
+    return list(await _line_stations.get(fetch, code))
 
 
 async def get_station_detail(station_code: str) -> StationDetail:
@@ -96,39 +98,12 @@ async def search_stations(
 
 
 async def list_all_stations() -> list[StationSearchResult]:
-    """Return a cached catalog and coalesce concurrent upstream refreshes."""
+    """Return the full station catalog, sorted by name."""
 
-    global _badge_cache, _badge_cache_expiry
-    global _station_catalog_cache, _station_catalog_cache_expiry
-
-    now = monotonic()
-    if _station_catalog_cache is not None and now < _station_catalog_cache_expiry:
-        return [station.model_copy(deep=True) for station in _station_catalog_cache]
-
-    async with _get_station_catalog_lock():
-        now = monotonic()
-        if _station_catalog_cache is not None and now < _station_catalog_cache_expiry:
-            return [station.model_copy(deep=True) for station in _station_catalog_cache]
-
-        stale = _station_catalog_cache
-        try:
-            stations = await _refresh_all_stations()
-        except UpstreamApiError:
-            if stale is not None:
-                return [station.model_copy(deep=True) for station in stale]
-            raise
-
-        _station_catalog_cache = stations
-        _station_catalog_cache_expiry = now + _BADGE_CACHE_TTL_SECONDS
-        _badge_cache = {
-            normalize_station_code(station.station_code): list(station.metro_lines)
-            for station in stations
-        }
-        _badge_cache_expiry = _station_catalog_cache_expiry
-        return [station.model_copy(deep=True) for station in stations]
+    return list((await _catalog.get(_fetch_catalog)).stations)
 
 
-async def _refresh_all_stations() -> list[StationSearchResult]:
+async def _fetch_catalog() -> _Catalog:
     """Fetch and de-duplicate the station catalog across all DMRC lines."""
 
     lines = await list_lines()
@@ -170,23 +145,11 @@ async def _refresh_all_stations() -> list[StationSearchResult]:
             update={"metro_lines": list(badges)}
         )
 
-    return sorted(
+    stations = sorted(
         station_by_code.values(),
         key=lambda item: (item.station_name.upper(), item.station_code),
     )
-
-
-async def _get_badge_map() -> dict[str, list[StationLineBadge]]:
-    """Return (and cache) the station-code to line-badge mapping."""
-
-    now = monotonic()
-    if _badge_cache is not None and now < _badge_cache_expiry:
-        return {code: list(badges) for code, badges in _badge_cache.items()}
-
-    # The full-catalog refresh builds the same badge map and is protected by a
-    # single-flight lock, so concurrent searches cannot each fan out per line.
-    await list_all_stations()
-    return {code: list(badges) for code, badges in (_badge_cache or {}).items()}
+    return _Catalog(stations, badges_by_code)
 
 
 async def _with_line_badges(
@@ -197,7 +160,7 @@ async def _with_line_badges(
     if not stations:
         return stations
 
-    badges_by_code = await _get_badge_map()
+    badges_by_code = (await _catalog.get(_fetch_catalog)).badges
     return [
         station.model_copy(
             update={

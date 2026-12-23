@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping
 from typing import Any
 
@@ -10,15 +9,12 @@ import httpx
 
 from core.config import settings
 from core.errors import UpstreamApiError
+from core.http_client import LoopBoundClient, ssl_context
 from core.upstream_pacing import pace_request
 
 
-class DmrcApiClient:
+class DmrcApiClient(LoopBoundClient):
     """Thin typed wrapper over `httpx.AsyncClient` for DMRC endpoints."""
-
-    def __init__(self) -> None:
-        self._client: httpx.AsyncClient | None = None
-        self._loop_id: int | None = None
 
     def _build_client(self) -> httpx.AsyncClient:
         """Create a configured async HTTP client."""
@@ -26,6 +22,7 @@ class DmrcApiClient:
         return httpx.AsyncClient(
             base_url=str(settings.dmrc_base_url),
             timeout=settings.dmrc_timeout_seconds,
+            verify=ssl_context(),
             headers={
                 "User-Agent": (
                     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:148.0) "
@@ -41,34 +38,6 @@ class DmrcApiClient:
                 "Sec-Fetch-Site": "same-site",
             },
         )
-
-    async def _get_client(self) -> httpx.AsyncClient:
-        """Return a client bound to current running event loop."""
-
-        current_loop_id = id(asyncio.get_running_loop())
-        if self._client is not None and self._loop_id == current_loop_id:
-            return self._client
-
-        if self._client is not None:
-            try:
-                await self._client.aclose()
-            except RuntimeError:
-                pass
-
-        self._client = self._build_client()
-        self._loop_id = current_loop_id
-        return self._client
-
-    async def close(self) -> None:
-        """Close underlying httpx client resources."""
-
-        if self._client is not None:
-            try:
-                await self._client.aclose()
-            except RuntimeError:
-                pass
-        self._client = None
-        self._loop_id = None
 
     async def get_json(self, path: str) -> list[Any] | dict[str, Any]:
         """Send GET request and decode validated JSON payload.

@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from clients.nmrc import nmrc_client
 from core.errors import ApiRequestError, UpstreamApiError
+from core.upstream_cache import UpstreamCache
 from schemas.journey import RouteStrategy
 from schemas.planner import (
     JourneySource,
@@ -25,7 +26,12 @@ from schemas.planner import (
     PlannedStop,
     ServiceTimes,
 )
-from services.nmrc.catalog import JOURNEY_PATH, get_station_catalog, resolve_station
+from services.nmrc.catalog import (
+    CACHE_TTL_SECONDS,
+    JOURNEY_PATH,
+    get_station_catalog,
+    resolve_station,
+)
 from services.nmrc.data import (
     ADJACENT_DISTANCE_KM,
     AQUA_COLOR,
@@ -40,6 +46,12 @@ DELHI_TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 # Republic Day, Independence Day, and Gandhi Jayanti carry the Sunday fare.
 _NATIONAL_HOLIDAYS = {(1, 26), (8, 15), (10, 2)}
+
+# A pair's stops, distance, time and two fares are fixed. Reading them takes two
+# page loads in a row.
+_journeys = UpstreamCache[dict[str, object]](
+    ttl=CACHE_TTL_SECONDS, stale_for=24 * 60 * 60, retry_after=60, maxsize=128
+)
 
 
 def _local_journey_time(value: datetime | None) -> datetime:
@@ -163,7 +175,10 @@ async def plan_journey(
 
     fallback_reason: str | None = None
     try:
-        live = await _scrape_journey(origin, destination)
+        live = await _journeys.get(
+            lambda: _scrape_journey(origin, destination),
+            (origin.upstream_id, destination.upstream_id),
+        )
         duration_minutes = float(live["duration_minutes"])
         distance_km = float(live["distance_km"])
         normal_fare = float(live["normal_fare"])

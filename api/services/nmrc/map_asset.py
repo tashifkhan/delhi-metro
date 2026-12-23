@@ -27,16 +27,16 @@ ASSET_ID = "nmrc-aqua-network-image"
 _CACHE_TTL_SECONDS = 15 * 60
 _download_cache: tuple[float, bytes, dict[str, str]] | None = None
 _cache_lock: asyncio.Lock | None = None
-_cache_lock_loop_id: int | None = None
+_cache_lock_loop: asyncio.AbstractEventLoop | None = None
 
 
 def _get_cache_lock() -> asyncio.Lock:
-    global _cache_lock, _cache_lock_loop_id
+    global _cache_lock, _cache_lock_loop
 
-    loop_id = id(asyncio.get_running_loop())
-    if _cache_lock is None or _cache_lock_loop_id != loop_id:
+    loop = asyncio.get_running_loop()
+    if _cache_lock is None or _cache_lock_loop is not loop:
         _cache_lock = asyncio.Lock()
-        _cache_lock_loop_id = loop_id
+        _cache_lock_loop = loop
     return _cache_lock
 
 

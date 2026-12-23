@@ -218,19 +218,15 @@ class PlannerHardeningTests(unittest.IsolatedAsyncioTestCase):
             metro_lines=[],
         )
 
-        async def delayed_refresh() -> list[StationSearchResult]:
+        async def delayed_refresh() -> station._Catalog:
             await asyncio.sleep(0)
-            return [cached_station]
+            return station._Catalog([cached_station], {})
 
-        with (
-            patch.object(station, "_station_catalog_cache", None),
-            patch.object(station, "_station_catalog_cache_expiry", 0.0),
-            patch.object(
-                station,
-                "_refresh_all_stations",
-                AsyncMock(side_effect=delayed_refresh),
-            ) as refresh,
-        ):
+        station._catalog.clear()
+        self.addCleanup(station._catalog.clear)
+        with patch.object(
+            station, "_fetch_catalog", AsyncMock(side_effect=delayed_refresh)
+        ) as refresh:
             first, second = await asyncio.gather(
                 station.list_all_stations(),
                 station.list_all_stations(),
