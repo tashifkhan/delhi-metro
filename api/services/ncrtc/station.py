@@ -67,7 +67,39 @@ def parse_details(payload: object) -> dict[str, StationDetails]:
     return indexed
 
 
-# The last good details feed, for the parts of a station page that aren't live.
+# What a gate, platform, lift or escalator keeps when its feed is down. Listed
+# by name, so a live field the operator adds later isn't kept by accident.
+_FIXED_FIELDS = {
+    "id",
+    "number",
+    "name",
+    "location",
+    "directionIndicator",
+    "hasSpecialAid",
+    "isStretcherLiftAvailable",
+    "isPremiumLoungeAvailable",
+}
+
+
+def _without_live_parts(details: StationDetails) -> StationDetails:
+    """A copy with nothing in it that can change during the day."""
+
+    def fixed(items: list | None) -> list[dict]:
+        rows = [i if isinstance(i, dict) else i.model_dump(mode="json") for i in items or []]
+        return [{k: v for k, v in row.items() if k in _FIXED_FIELDS} for row in rows]
+
+    return StationDetails.model_validate(
+        details.model_dump(mode="json")
+        | {
+            # `isOpen` stays as None, which means unknown.
+            key: [{**row, "isOpen": None} for row in fixed(getattr(details, key))]
+            for key in ("gates", "platforms", "lift", "escalator")
+        }
+        | {"parkingCharges": None}
+    )
+
+
+# The last good details feed, already without its live parts.
 _last_details: Snapshot | None = None
 
 
@@ -76,7 +108,7 @@ async def _details() -> Snapshot:
 
     global _last_details
     try:
-        _last_details = await ncrtc_client.get(
+        snapshot = await ncrtc_client.get(
             f"{JOURNEY}/stations/v2/details",
             parse_details,
             live=True,
@@ -85,16 +117,14 @@ async def _details() -> Snapshot:
     except UpstreamApiError:
         if _last_details is None:
             raise
-        return replace(_last_details, stale=True)
-    return _last_details
-
-
-def _forget_live_parts(row: dict) -> None:
-    """Blank what was only known when the copy was taken. `None` is unknown."""
-
-    for key in ("gates", "platforms", "lift", "escalator"):
-        row[key] = [{**item, "isOpen": None} for item in row.get(key) or []]
-    row["parkingCharges"] = None
+        return _last_details
+    if _last_details is None or _last_details.fetched_at != snapshot.fetched_at:
+        _last_details = replace(
+            snapshot,
+            data={code: _without_live_parts(row) for code, row in snapshot.data.items()},
+            stale=True,
+        )
+    return snapshot
 
 
 async def _parking_or_none() -> Snapshot | None:
@@ -113,8 +143,6 @@ async def get_station_detail(code: str) -> StationDetail:
     if details is None:
         raise UpstreamApiError(f"NCRTC station details missing for {station.code}")
     row = details.model_dump(mode="json")
-    if snapshot.stale:
-        _forget_live_parts(row)
     spaces = [
         item
         for item in (parking.data if parking else [])

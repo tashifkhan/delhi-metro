@@ -6,6 +6,7 @@ is, with the operators working and then down.
 
 from __future__ import annotations
 
+import json
 import unittest
 from collections.abc import Callable
 from datetime import datetime
@@ -13,6 +14,7 @@ from unittest.mock import AsyncMock, patch
 
 from core.errors import UpstreamApiError
 from schemas.planner import PlannedJourney
+from services.ncrtc import station
 from tests.data_age import DELHI, Clock, FakeCdn, Operators
 
 V1 = "/api/v1"
@@ -154,6 +156,14 @@ for _name in LIVE:
     setattr(AgeLimitTests, f"test_age_of_{_slug}", _age_test(_name))
 
 
+def _last_copy_live_values(code: str) -> str:
+    """The open or closed flags and charges in the saved station copy, as JSON."""
+
+    row = station._last_details.data[code].model_dump(mode="json")
+    places = [i for k in ("gates", "platforms", "lift", "escalator") for i in row[k]]
+    return json.dumps([[p["isOpen"], p.get("status")] for p in places] + [row["parkingCharges"]])
+
+
 class OutageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.clock = Clock(self)
@@ -241,6 +251,8 @@ class OutageTests(unittest.TestCase):
                 self.assertIsNone(item["isOpen"], name)
                 self.assertIsNone(item.get("status"), name)
         self.assertEqual(after["parking_charges"], {})
+        self.assertNotIn('"Open"', response.text)
+        self.assertNotIn("true", _last_copy_live_values("Z00"))
         # The parking counts have their own feed, which still works.
         self.assertEqual(after["parkings"][0]["read_at"], int(self.clock.now))
 
