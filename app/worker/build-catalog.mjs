@@ -110,6 +110,7 @@ for (const { code, codes, name, network, latitude, longitude, coordinates_approx
     lines: lines.filter((line) => line.stations.includes(code)).map((line) => line.line_code),
     next: neighbours(code),
     type: detail.station_type ?? undefined,
+    interchange: detail.interchange || undefined,
     // Interpolated positions are good enough to draw a map, not to publish.
     at: coordinates_approximate ? undefined : [latitude, longitude],
     ...times(detail),

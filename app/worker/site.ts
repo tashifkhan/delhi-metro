@@ -11,6 +11,8 @@
  * `catalog.json` rather than a call to an operator.
  */
 
+import { findFocusedRoute } from '@react-navigation/core';
+
 import { navigationLinking } from '../src/navigation/linking';
 import {
   fullLineName,
@@ -30,6 +32,8 @@ interface Station {
   lines: string[];
   next: Record<string, string[]>;
   type?: string;
+  /** The operator says you can change here, whichever lines are listed. */
+  interchange?: true;
   at?: number[];
   opens?: string;
   closes?: string;
@@ -89,46 +93,19 @@ export interface Page {
   graph: object[];
 }
 
-// ---------------------------------------------------------------------------
-// Routes, read from the app's own linking config so the two cannot disagree.
-// ---------------------------------------------------------------------------
-
-type Parse = Record<string, (value: string) => string>;
-type Screens = Record<string, string | { path?: string; parse?: Parse; screens?: Screens }>;
-type Route = { screen: string; parts: string[]; parse?: Parse };
-
-function flatten(screens: Screens, parent: string[] = []): Route[] {
-  return Object.entries(screens).flatMap(([screen, config]) => {
-    const path = typeof config === 'string' ? config : (config.path ?? '');
-    const parts = [...parent, ...path.split('/').filter(Boolean)];
-    if (typeof config === 'string') return [{ screen, parts }];
-    return config.screens ? flatten(config.screens, parts) : [{ screen, parts, parse: config.parse }];
-  });
-}
-
-export const ROUTES = flatten((navigationLinking.config?.screens ?? {}) as Screens);
-
-function decode(part: string): string {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-}
-
+/**
+ * The screen the app opens for an address, found with the app's own parser so
+ * the two cannot disagree. Null when it has none, and when the address has a
+ * malformed escape, which makes the app throw and draw nothing.
+ */
 function matchRoute(pathname: string): { screen: string; params: PageParams } | null {
-  const parts = pathname.split('/').filter(Boolean).map(decode);
-  for (const route of ROUTES) {
-    if (route.parts.length !== parts.length) continue;
-    if (!route.parts.every((part, i) => part.startsWith(':') || part === parts[i])) continue;
-    const params: Record<string, string> = {};
-    route.parts.forEach((part, i) => {
-      const name = part.slice(1);
-      if (part.startsWith(':')) params[name] = route.parse?.[name]?.(parts[i]) ?? parts[i];
-    });
-    return { screen: route.screen, params };
+  try {
+    const state = navigationLinking.getStateFromPath?.(pathname, navigationLinking.config);
+    const route = state && findFocusedRoute(state);
+    return route ? { screen: route.name, params: (route.params ?? {}) as PageParams } : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,6 +127,16 @@ const stationLink = (code: string) => `<a href="/station/${encodeURIComponent(co
 const swatch = (line: Line) => `<i style="background:${line.color}"></i>`;
 const lineLink = (line: Line) => `${swatch(line)}<a href="/lines/${line.code}">${esc(lineName(line.code))}</a>`;
 const ends = (line: Line) => [line.stations[0], line.stations[line.stations.length - 1]];
+
+/**
+ * The other lines at a stop, by the app's rule. Namo Bharat and Meerut Metro
+ * share their track, so there only the stops NCRTC names allow a change.
+ */
+function changesAt(code: string, line?: string): string[] {
+  const station = STATIONS.get(code);
+  if (!station || (station.network === 'ncrtc' && !station.interchange)) return [];
+  return station.lines.filter((other) => other !== line);
+}
 
 function lineList(): string {
   return OPERATORS.map(([network, name]) => {
@@ -275,13 +262,15 @@ function privatePage(title: string, text: string): Content {
 function linePage(line: Line): Content {
   const name = fullLineName(line.code);
   const [from, to] = ends(line).map(nameOf);
-  const changes = (code: string) => (STATIONS.get(code)?.lines ?? []).filter((other) => other !== line.code);
-  // Namo Bharat and Meerut Metro share their track, so sharing a stop there is not a place to change.
+  let interchanges = 0;
   const rows = line.stations.map((code) => {
-    const others = line.network === 'ncrtc' ? [] : changes(code);
-    return stationLink(code) + (others.length ? `<span>Change for ${esc(joinNames(others.map(lineName)))}</span>` : '');
+    const others = changesAt(code, line.code);
+    if (others.length === 0 && !STATIONS.get(code)?.interchange) return stationLink(code);
+    interchanges += 1;
+    // The Green Line's two branches meet each other, so there is no other line to name.
+    const text = others.length ? `Change for ${joinNames(others.map(lineName))}` : 'Interchange';
+    return `${stationLink(code)}<span>${esc(text)}</span>`;
   });
-  const interchanges = rows.filter((row) => row.includes('Change for')).length;
   const summary = `${plural(line.stations.length, 'station')} from ${from} to ${to}${interchanges ? `, with ${plural(interchanges, 'interchange')}` : ''}`;
   return {
     description: `${name}: ${summary}. Every stop in order, and where to change.`,
@@ -308,8 +297,8 @@ const TYPES: Record<string, string> = { Elevated: 'an elevated', Underground: 'a
 
 function stationPage(code: string, station: Station): Content {
   const { name, lines, next, opens, closes, first, last, gates, parking, facilities } = station;
-  const change = station.network !== 'ncrtc' && lines.length > 1;
-  const kind = `${TYPES[station.type ?? ''] ?? 'a'} ${change ? 'interchange' : 'station'}`;
+  const change = station.interchange || changesAt(code).length > 1;
+  const kind = `${TYPES[station.type ?? ''] ?? (change ? 'an' : 'a')} ${change ? 'interchange' : 'station'}`;
   const service = station.network === 'dmrc' ? 'Delhi Metro ' : station.network === 'nmrc' ? 'Noida Metro ' : '';
   const intro = `${name} is ${kind} on the ${service}${lineNames(lines)}.`;
   const hours = opens ? `Opens ${opens}, closes ${closes}.` : first ? `First train ${first}, last train ${last}.` : '';
@@ -387,7 +376,10 @@ export function currentAddress(pathname: string): string | null {
   const route = matchRoute(pathname);
   if (route?.screen !== 'StationDetail') return null;
   const code = ALIASES.get(route.params.stationCode ?? '');
-  return code ? pathname.replace(/[^/]+\/?$/, encodeURIComponent(code)) : null;
+  if (!code) return null;
+  // Rebuilt from its segments. Two leading slashes would name another host.
+  const segments = pathname.split('/').filter(Boolean).slice(0, -1);
+  return `/${[...segments, encodeURIComponent(code)].join('/')}`;
 }
 
 /** The page at an address. Never null: an unknown address is a page too, with a 404. */
@@ -431,15 +423,16 @@ export const HAS_CONTENT = new Set([...Object.keys(FIXED), 'StationDetail', 'Lin
 
 /**
  * System colours follow the `color-scheme` the boot script sets from the stored
- * theme, in browsers without `light-dark()` too. The installed app opens
- * without the text, the way apps do.
+ * theme, in browsers without `light-dark()` too.
  */
 const STYLE =
   '#prerender{box-sizing:border-box;width:100%;height:100%;overflow:auto;padding:32px 20px 64px;font:16px/1.6 "Roboto Flex",system-ui,sans-serif;color:CanvasText}' +
   '#prerender main{max-width:680px;margin:0 auto}#prerender h1{font-size:30px;line-height:1.2;margin:0 0 12px}#prerender h2{font-size:18px;margin:28px 0 8px}#prerender p{margin:0 0 12px}' +
   '#prerender a{color:LinkText;color:light-dark(#0a4a9c,#a9c7ff);margin-right:12px}#prerender ul,#prerender ol{margin:0;padding:0;list-style:none}#prerender li{padding:8px 0;border-bottom:1px solid #8884}' +
-  '#prerender li a{margin-right:0}#prerender span{display:block;font-size:14px;opacity:.8}#prerender i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:10px}#prerender .w a{display:inline-block}#prerender .n{font-size:14px;opacity:.8;margin-top:24px}' +
-  '@media (display-mode:standalone){#prerender{display:none}}';
+  '#prerender li a{margin-right:0}#prerender span{display:block;font-size:14px;opacity:.8}#prerender i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:10px}#prerender .w a{display:inline-block}#prerender .n{font-size:14px;opacity:.8;margin-top:24px}';
+
+/** The installed app opens without the text, the way apps do. Only for pages the app then draws. */
+const INSTALLED_STYLE = '@media (display-mode:standalone){#prerender{display:none}}';
 
 export function headTags(page: Page): string {
   const [title, description, image] = [esc(page.title), esc(page.description), `${SITE_URL}/social/app.png`];
@@ -453,7 +446,7 @@ export function headTags(page: Page): string {
     // `<` is escaped so no name in the data can close the script element.
     page.graph.length &&
       `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': page.graph }).replace(/</g, '\\u003c')}</script>`,
-    `<style>${STYLE}</style>`,
+    `<style>${STYLE}${page.app ? INSTALLED_STYLE : ''}</style>`,
   ];
   return tags.filter(Boolean).join('');
 }

@@ -18,6 +18,9 @@ The app draws itself in the browser, so the export is one HTML file with an empt
   states what the app shows. Do not hide it from browsers or add claims for search
   engines. Only the installed app skips it.
 - Codes in an address work in either case. The canonical link is always upper case.
+- `navigationLinking` parses addresses for the app and the Worker, so an address is a
+  page here exactly when the app has a screen for it. Keep native modules out of
+  `linking.ts`, since the Worker loads it.
 - The Worker never calls an operator to build a page. Pages print the date of the
   saved data.
 - Trips, saved items and settings are `noindex`.
@@ -26,8 +29,8 @@ The app draws itself in the browser, so the export is one HTML file with an empt
 
 ## Adding a screen
 
-`worker/site.ts` reads the routes from `src/navigation/linking.ts`, so a new screen
-opens straight away. Give it a title in `pageMeta.ts` and an entry in `site.ts`.
+The Worker finds screens through `src/navigation/linking.ts`, so a new one opens
+straight away. Give it a title in `pageMeta.ts` and an entry in `site.ts`.
 `tests/site.test.cjs` fails until it has one.
 
 ## Refreshing the station data

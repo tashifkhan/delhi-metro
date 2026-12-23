@@ -106,6 +106,25 @@ test('an old station code redirects and keeps the query', async () => {
   assert.equal(response.headers.get('location'), '/station/SKRP?expanded=true');
 });
 
+test('a redirect never leaves the site', async () => {
+  const { url } = await server.listen();
+  for (const path of ['//station/sky', '/station/sky//']) {
+    const response = await get(url.origin + path);
+    assert.equal(response.status, 301, path);
+    assert.equal(response.headers.get('location'), '/station/SKRP', path);
+  }
+});
+
+test('an address the app cannot read gets a page of its own', async () => {
+  for (const path of ['/station/%ZZ', '/%73tation/RCK']) {
+    const response = await get(path);
+    const html = await response.text();
+    assert.equal(response.status, 404, path);
+    assert.match(html, /There is no page at this address/, path);
+    assert.doesNotMatch(html, /\/_expo\//, path);
+  }
+});
+
 test('a missing file is not answered with HTML', async () => {
   // The service worker caches what it gets here, and would run a page as a script.
   for (const path of ['/_expo/static/js/web/index-old.js', '/icons/gone.png', '/favicon-32.png']) {
