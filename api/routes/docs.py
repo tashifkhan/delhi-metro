@@ -463,7 +463,8 @@ async def posthog_proxy(path: str, request: Request) -> Response:
     headers = {
         key: value
         for key, value in request.headers.items()
-        if key.lower() not in {"host", "content-length"}
+        # httpx asks for the encodings it can undo. A browser also offers Brotli.
+        if key.lower() not in {"host", "content-length", "accept-encoding"}
     }
     async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
         upstream = await client.request(
@@ -476,7 +477,8 @@ async def posthog_proxy(path: str, request: Request) -> Response:
     response_headers = {
         key: value
         for key, value in upstream.headers.items()
-        if key.lower() not in {"connection", "content-encoding", "transfer-encoding"}
+        # The body below is already decoded, so its old length and encoding are wrong.
+        if key.lower() not in {"connection", "content-encoding", "content-length", "transfer-encoding"}
     }
     return Response(
         content=upstream.content,

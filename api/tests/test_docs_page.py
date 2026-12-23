@@ -1,5 +1,6 @@
 """The docs page has to describe the API that is running, and stay findable."""
 
+import gzip
 import json
 import re
 import shutil
@@ -8,6 +9,7 @@ from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -291,3 +293,19 @@ def test_pages_are_cacheable_and_answer_head(path):
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json", "/api/v1/health"])
 def test_everything_else_stays_out_of_search(path):
     assert client.get(path).headers["x-robots-tag"] == "noindex"
+
+def test_the_analytics_proxy_returns_text_it_can_read(monkeypatch):
+    """A browser accepts Brotli and httpx cannot decode it, so asking for it returned garbage."""
+
+    script = b"!function(){}();" * 200
+
+    def posthog(request: httpx.Request) -> httpx.Response:
+        assert "br" not in request.headers["accept-encoding"] and "zstd" not in request.headers["accept-encoding"]
+        packed = gzip.compress(script)
+        return httpx.Response(200, content=packed, headers={"content-encoding": "gzip", "content-length": str(len(packed))})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr("routes.docs.httpx.AsyncClient", lambda **kw: real(transport=httpx.MockTransport(posthog), **kw))
+    response = client.get("/ph/static/array.js", headers={"accept-encoding": "gzip, deflate, br, zstd"})
+    assert response.content == script
+    assert int(response.headers["content-length"]) == len(script)
