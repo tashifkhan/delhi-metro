@@ -15,9 +15,36 @@
 const CACHE = 'ncr-metro-v1';
 const SHELL = '/';
 
-/** The hashed files a page loads. Without them a stored page opens to nothing. */
+/**
+ * The hashed files a page names: its scripts, and fonts it preloads. Without
+ * them a stored page opens to nothing, or with its icons missing.
+ */
 function bundleFiles(html) {
-  return Array.from(html.matchAll(/(?:src|href)="(\/_expo\/static\/[^"]+)"/g), (match) => match[1]);
+  return Array.from(html.matchAll(/(?:src|href)="(\/(?:_expo\/static|assets)\/[^"]+)"/g), (match) => match[1]);
+}
+
+/**
+ * Whether a response is the file its path names. A missing file used to be
+ * answered with the front page and a 200, and earlier versions of this worker
+ * stored that as the script.
+ */
+function isRealFile(path, response) {
+  const type = response.headers.get('content-type') || '';
+  return response.ok && (path.endsWith('.js') ? /javascript/i.test(type) : !/text\/html/i.test(type));
+}
+
+/** The stored copy of a file. One that turns out to be something else is dropped. */
+async function storedFile(cache, path) {
+  const response = await cache.match(path);
+  if (!response || isRealFile(path, response)) return response;
+  await cache.delete(path);
+  return undefined;
+}
+
+async function downloadFile(cache, path) {
+  const response = await fetch(path);
+  if (!isRealFile(path, response)) throw new Error(`${path} is not the file it should be`);
+  await cache.put(path, response);
 }
 
 /**
@@ -34,10 +61,10 @@ async function refreshShell({ download = false } = {}) {
   if (!response.ok) return;
   const cache = await caches.open(CACHE);
   const files = bundleFiles(await response.clone().text());
-  const stored = await Promise.all(files.map((file) => cache.match(file)));
+  const stored = await Promise.all(files.map((file) => storedFile(cache, file)));
   const missing = files.filter((_, index) => !stored[index]);
   if (missing.length > 0 && !download) return;
-  await Promise.all(missing.map((file) => cache.add(file)));
+  await Promise.all(missing.map((file) => downloadFile(cache, file)));
   await cache.put(SHELL, response);
 }
 
@@ -75,14 +102,15 @@ function isStaticAsset(url) {
 
 async function cacheFirst(event, afterStoring = () => {}) {
   const { request } = event;
-  const cached = await caches.match(request);
+  const path = new URL(request.url).pathname;
+  const cache = await caches.open(CACHE);
+  const cached = await storedFile(cache, request.url);
   if (cached) return cached;
 
   const response = await fetch(request);
-  if (response.ok) {
+  if (isRealFile(path, response)) {
     const copy = response.clone();
     const store = async () => {
-      const cache = await caches.open(CACHE);
       await cache.put(request, copy);
       await afterStoring();
     };
