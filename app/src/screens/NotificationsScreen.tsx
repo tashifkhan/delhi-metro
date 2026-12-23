@@ -12,7 +12,7 @@ import { Touchable } from '../components/Touchable';
 import { Card } from '../components/Card';
 import { useAppTheme } from '../theme/ThemeContext';
 import { NETWORK_NAMES, OPERATORS } from '../network';
-import { isLineNormal } from '../utils/lineStatus';
+import { serviceNow } from '../utils/lineStatus';
 import type { MetroLine, MetroNetwork, PassengerNotification } from '../types';
 import type { RootTabParamList } from '../navigation/types';
 import { spacing, radius, emphasis } from '../theme';
@@ -79,10 +79,8 @@ export function NotificationsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter, dmrc.data, nmrc.data, ncrtc.data]);
 
-  const disrupted = (lines.data ?? []).filter(
-    (line) =>
-      line.show_in_frontend !== false && !isLineNormal(line.status) && shown.includes(line.network ?? 'dmrc'),
-  );
+  const service = serviceNow(lines, shown, NETWORK_NAMES);
+  const { disrupted } = service;
 
   const loading = shown.some((n) => queries[n]?.isLoading);
   const unreachable = shown.filter((n) => queries[n]?.isError && !queries[n]?.data);
@@ -148,11 +146,11 @@ export function NotificationsScreen() {
         <SectionHeader title="Disruptions" count={disrupted.length || undefined} />
         {disrupted.length === 0 ? (
           <Text variant="bodyMedium" style={[styles.quiet, { color: theme.colors.onSurfaceVariant }]}>
-            {lines.data
-              ? 'Every line is running normally.'
-              : lines.isLoading
-                ? 'Checking line status…'
-                : 'Line status is unavailable right now.'}
+            {service.checking
+              ? 'Checking line status…'
+              : service.gap
+                ? `${service.gap}${service.partlyKnown ? ' Other lines are running normally.' : ''}`
+                : 'Every line is running normally.'}
           </Text>
         ) : (
           <Card>
@@ -184,6 +182,11 @@ export function NotificationsScreen() {
             ))}
           </Card>
         )}
+        {disrupted.length > 0 && service.gap && !service.checking ? (
+          <Text variant="bodyMedium" style={[styles.quiet, { color: theme.colors.onSurfaceVariant }]}>
+            {service.gap}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.section}>

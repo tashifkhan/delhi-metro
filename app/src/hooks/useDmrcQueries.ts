@@ -7,7 +7,7 @@ import {
 import { useEffect, useMemo } from 'react';
 
 import { useDI } from '../di/DIContext';
-import type { StationCatalog } from '../services/dmrcService';
+import type { CachedLines, StationCatalog } from '../services/dmrcService';
 import { catalogStaleTime, type Cached } from '../storage/catalogCache';
 import type { MetroNetwork, RouteStrategy, StationSearchResult } from '../types';
 import { queryKeys } from './queryKeys';
@@ -359,11 +359,13 @@ export function useStationsQuery() {
  */
 export function useMetroLinesQuery() {
   const { dmrcService } = useDI();
-  return useCachedQuery({
+  const query = useCachedQuery<CachedLines>({
     queryKey: queryKeys.linesUnified(),
     load: (shown) => dmrcService.getAllLinesAcrossNetworks(shown),
     readCache: () => dmrcService.getCachedLines(),
   });
+  // Line status needs each operator's age. See `serviceNow`.
+  return withFields(query, { parts: query.answer?.parts });
 }
 
 /** Notices for one operator. Defaults to the selected network. */

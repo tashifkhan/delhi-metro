@@ -247,3 +247,25 @@ test('station lists keep the newest answer too, and survive a failed write', asy
   assert.equal(code(second), 'NEW,NEW,NEW');
   assert.equal(second.live, false);
 });
+
+test("yesterday's line status is reported as last known when no operator answers", async () => {
+  const { serviceNow } = load('src/utils/lineStatus.ts', {});
+  const names = { dmrc: 'Delhi Metro', nmrc: 'Noida Metro', ncrtc: 'Namo Bharat & Meerut' };
+  const day = new Date(2026, 11, 25, 21, 10).getTime();
+  const { api, service } = loadService({
+    lines: { 'lines:dmrc': { payload: [{ name: 'Red', status: 'Normal Service' }], savedAt: day } },
+  });
+  api.fail = true;
+  const answer = await service.getAllLinesAcrossNetworks();
+  const now = serviceNow({ ...answer, isFetching: false }, ['dmrc', 'nmrc', 'ncrtc'], names);
+  assert.match(now.gap, /^Current line status isn't available\. Last known /);
+
+  // Delhi answers again. The others never have, so they still can't be called normal.
+  api.fail = 'ncr';
+  api.answer = [{ name: 'Red', status: 'Normal Service' }];
+  const partly = await service.getAllLinesAcrossNetworks(answer);
+  assert.equal(
+    serviceNow({ ...partly, isFetching: false }, ['dmrc', 'nmrc', 'ncrtc'], names).gap,
+    "Current status isn't available for Namo Bharat & Meerut.",
+  );
+});
