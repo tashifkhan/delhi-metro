@@ -48,6 +48,12 @@ FDROID_URL = "https://tashif.codes/fdroid"
 RELEASES_URL = f"{REPO_URL}/releases/latest"
 AUTHOR_URL = "https://tashif.codes"
 POSTHOG_PROXY_HOST = "https://eu.i.posthog.com"
+# The only headers that cross the analytics proxy. The page shares tashif.codes
+# with other sites, so a cookie or a login sent here is not for PostHog to see,
+# and PostHog must not set one. Validators such as If-None-Match stay out too:
+# a 304 would tell a cache to keep the unreadable script this used to return.
+POSTHOG_REQUEST_HEADERS = ("accept", "content-type", "user-agent")
+POSTHOG_RESPONSE_HEADERS = ("content-type", "cache-control", "x-content-type-options")
 
 SITE_NAME = "Delhi NCR Metro"
 DOCS_URL = CANONICAL + DOCS_PATHS["/"]
@@ -460,13 +466,11 @@ def _playground_html() -> str:
     include_in_schema=False,
 )
 async def posthog_proxy(path: str, request: Request) -> Response:
-    headers = {
-        key: value
-        for key, value in request.headers.items()
-        # httpx asks for the encodings it can undo. A browser also offers Brotli.
-        if key.lower() not in {"host", "content-length", "accept-encoding"}
-    }
-    async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+    """Pass the docs page's analytics to PostHog, and nothing about the visitor's session."""
+
+    # Accept-Encoding is left to httpx, which asks for what it can decode.
+    headers = {name: request.headers[name] for name in POSTHOG_REQUEST_HEADERS if name in request.headers}
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
         upstream = await client.request(
             request.method,
             f"{POSTHOG_PROXY_HOST}/{path}",
@@ -474,16 +478,10 @@ async def posthog_proxy(path: str, request: Request) -> Response:
             content=await request.body(),
             headers=headers,
         )
-    response_headers = {
-        key: value
-        for key, value in upstream.headers.items()
-        # The body below is already decoded, so its old length and encoding are wrong.
-        if key.lower() not in {"connection", "content-encoding", "content-length", "transfer-encoding"}
-    }
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,
-        headers=response_headers,
+        headers={name: upstream.headers[name] for name in POSTHOG_RESPONSE_HEADERS if name in upstream.headers},
     )
 
 

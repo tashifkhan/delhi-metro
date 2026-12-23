@@ -1,5 +1,6 @@
 """The docs page has to describe the API that is running, and stay findable."""
 
+import base64
 import gzip
 import json
 import re
@@ -136,6 +137,15 @@ def test_map_downloads_are_described_for_both_hosts():
     for endpoint in downloads:
         assert "dmrc-rest-api.vercel.app" in endpoint.text and "307" in endpoint.text
         assert "ncr-metro.tashif.codes" in endpoint.text and "200" in endpoint.text
+        # A browser never sees that 307: vercel.app sends page loads to the public site.
+        assert "browser" in endpoint.text
+        opened = client.get(
+            endpoint.sample_url,
+            headers={"host": "dmrc-rest-api.vercel.app", "sec-fetch-mode": "navigate"},
+            follow_redirects=False,
+        )
+        assert opened.status_code == 308
+        assert opened.headers["location"] == CANONICAL + endpoint.sample_url
     # The text is only true while the Worker follows redirects itself.
     worker = (HERE.parents[1] / "app" / "worker" / "index.ts").read_text(encoding="utf-8")
     assert "redirect: 'follow'" in worker
@@ -294,18 +304,89 @@ def test_pages_are_cacheable_and_answer_head(path):
 def test_everything_else_stays_out_of_search(path):
     assert client.get(path).headers["x-robots-tag"] == "noindex"
 
-def test_the_analytics_proxy_returns_text_it_can_read(monkeypatch):
-    """A browser accepts Brotli and httpx cannot decode it, so asking for it returned garbage."""
 
-    script = b"!function(){}();" * 200
+SCRIPT = b"!function(){}();" * 200
+SCRIPT_AS_BROTLI = base64.b64decode("G38M+CVDdvoSAWQeqwGUqcSrEAAE")
 
-    def posthog(request: httpx.Request) -> httpx.Response:
-        assert "br" not in request.headers["accept-encoding"] and "zstd" not in request.headers["accept-encoding"]
-        packed = gzip.compress(script)
-        return httpx.Response(200, content=packed, headers={"content-encoding": "gzip", "content-length": str(len(packed))})
+
+@pytest.fixture
+def posthog(monkeypatch):
+    """Stands in for PostHog. Set `answer`, then read the requests that reached it."""
+
+    class PostHog:
+        requests: list[httpx.Request] = []
+        answer = staticmethod(lambda request: httpx.Response(200, content=SCRIPT))
+
+    stub = PostHog()
+    stub.requests = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        stub.requests.append(request)
+        return stub.answer(request)
 
     real = httpx.AsyncClient
-    monkeypatch.setattr("routes.docs.httpx.AsyncClient", lambda **kw: real(transport=httpx.MockTransport(posthog), **kw))
+    monkeypatch.setattr("routes.docs.httpx.AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handle), **kw))
+    return stub
+
+
+def test_the_analytics_script_arrives_readable(posthog):
+    """The page once loaded compressed bytes as JavaScript, because nobody had undone the Brotli."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        # The best encoding on offer, as PostHog picks it. httpx offers Brotli
+        # itself where the brotli package is installed, and can then undo it.
+        accepted = request.headers["accept-encoding"]
+        encoding, body = ("br", SCRIPT_AS_BROTLI) if "br" in accepted else ("gzip", gzip.compress(SCRIPT))
+        return httpx.Response(200, content=body, headers={"content-encoding": encoding, "content-length": str(len(body))})
+
+    posthog.answer = answer
     response = client.get("/ph/static/array.js", headers={"accept-encoding": "gzip, deflate, br, zstd"})
-    assert response.content == script
-    assert int(response.headers["content-length"]) == len(script)
+    assert response.content == SCRIPT
+    assert int(response.headers["content-length"]) == len(SCRIPT)
+
+
+def test_the_analytics_proxy_passes_on_nothing_personal(posthog):
+    posthog.answer = lambda request: httpx.Response(
+        200,
+        json={"status": 1},
+        headers={
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+            "set-cookie": "ph=1; Domain=tashif.codes",
+            "access-control-allow-origin": "*",
+            "etag": '"1"',
+            "server": "envoy",
+        },
+    )
+    response = client.post(
+        "/ph/e/?compression=gzip-js",
+        content=b"event",
+        headers={
+            "content-type": "text/plain",
+            "user-agent": "Mozilla/5.0",
+            "cookie": "session=secret",
+            "authorization": "Bearer secret",
+            "referer": "https://ncr-metro.tashif.codes/api?from=home",
+            "origin": "https://ncr-metro.tashif.codes",
+            "x-forwarded-for": "203.0.113.7",
+            "if-none-match": '"1"',
+        },
+    )
+    (sent,) = posthog.requests
+    assert str(sent.url) == "https://eu.i.posthog.com/e/?compression=gzip-js"
+    assert sent.content == b"event"
+    # The first three are ours to pass on. httpx writes the rest itself.
+    assert set(sent.headers) == {"accept", "content-type", "user-agent"} | {"host", "accept-encoding", "connection", "content-length"}
+    assert sent.headers["content-type"] == "text/plain"
+
+    assert response.json() == {"status": 1}
+    ours = {"content-length", "x-robots-tag"}
+    assert set(response.headers) == {"content-type", "cache-control", "x-content-type-options"} | ours
+
+
+def test_the_analytics_proxy_does_not_follow_redirects(posthog):
+    posthog.answer = lambda request: httpx.Response(302, headers={"location": "https://elsewhere.example/"})
+    response = client.get("/ph/static/array.js", follow_redirects=False)
+    assert len(posthog.requests) == 1
+    assert response.status_code == 302
+    assert "location" not in response.headers
