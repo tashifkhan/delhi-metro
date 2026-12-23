@@ -66,13 +66,14 @@ PLAYGROUND_DESCRIPTION = (
     "and read the live JSON. Plan a trip, look up a station or check the next train."
 )
 
-# Browsers keep a page for five minutes. Vercel keeps it until the next deploy,
-# which clears its cache, and Cloudflare for ten minutes, since a deploy here
-# does not clear that one.
+# Browsers keep a page for five minutes and Cloudflare, in front of the public
+# site, for ten. Vercel keeps nothing: there these addresses redirect browsers
+# (`core/canonical.py`), and its docs do not say whether its cache tells the two
+# answers apart by `Sec-Fetch-Mode`.
 PAGE_HEADERS = {
     "Cache-Control": "public, max-age=300",
     "CDN-Cache-Control": "public, max-age=600, stale-while-revalidate=86400",
-    "Vercel-CDN-Cache-Control": "public, s-maxage=31536000",
+    "Vercel-CDN-Cache-Control": "no-store",
 }
 
 # The playground's first button runs these.
