@@ -179,13 +179,13 @@ class PlannedLeg(BaseModel):
     start_time: str | None = Field(
         default=None,
         description=(
-            "Calculated leg start time. Sarthi only, and observed to follow the "
-            "server's current time rather than a requested future time."
+            "Calculated leg start time, from the requested departure or now. "
+            "Later legs include the change before them. Sarthi only."
         ),
     )
     end_time: str | None = Field(
         default=None,
-        description="Calculated leg end time. Sarthi only, with the same caveat.",
+        description="Calculated leg end time. Sarthi only.",
     )
     interchange_minutes: float | None = Field(
         default=None,
