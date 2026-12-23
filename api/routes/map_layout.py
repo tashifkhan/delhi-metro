@@ -8,10 +8,11 @@ import json
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Header, Query, Response
 from fastapi.responses import StreamingResponse
 
-from schemas.map_layout import MapLayout
+from core.cdn import MAP_LAYOUT
+from schemas.map_layout import LayoutStatus, MapLayout
 from schemas.planner import MetroNetwork
 from services import map_layout
 
@@ -105,6 +106,7 @@ def mount_map_layout(router: APIRouter, network: MetroNetwork) -> None:
         },
     )
     async def get_map_layout(
+        response: Response,
         stream: Annotated[
             bool,
             Query(description="Return Server-Sent Events instead of waiting for JSON."),
@@ -113,7 +115,12 @@ def mount_map_layout(router: APIRouter, network: MetroNetwork) -> None:
     ):
         wants_stream = stream or "text/event-stream" in (accept or "")
         if not wants_stream:
-            return await map_layout.resolve_layout(network)
+            layout = await map_layout.resolve_layout(network)
+            response.headers["Vary"] = "Accept"  # The same URL also streams.
+            # `detail` means this is a stand-in for a layout that couldn't be read.
+            if layout.status is LayoutStatus.READY and layout.detail is None:
+                response.headers["Cache-Control"] = MAP_LAYOUT
+            return layout
         return StreamingResponse(
             _stream(network),
             media_type="text/event-stream",
