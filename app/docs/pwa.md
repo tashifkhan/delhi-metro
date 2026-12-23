@@ -70,6 +70,10 @@ straight away when the address is any page other than `/`.
 names has them all. The worker also caches it when the page fetches it. If the file
 can't be fetched, the screen says so and offers a reload.
 
+`build:web` ends with `scripts/check-web-build.cjs`, which reads the exported
+files and fails when the first download is over its size budget or holds worklet
+source. `deploy:web` runs `build:web`, so a build that fails is never published.
+
 Add a screen to `laterScreens.ts` and to both `screens` files. Import it
 directly from a navigator and it moves into the first download, along with
 everything it uses.

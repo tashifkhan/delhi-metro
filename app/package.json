@@ -7,7 +7,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "build:web": "EXPO_NO_DOTENV=1 expo export --platform web --output-dir dist && node scripts/list-web-chunks.cjs dist",
+    "build:web": "EXPO_NO_DOTENV=1 expo export --platform web --output-dir dist && node scripts/list-web-chunks.cjs dist && node scripts/check-web-build.cjs dist",
     "preview:web": "wrangler dev",
     "deploy:web": "bun run build:web && wrangler deploy"
   },

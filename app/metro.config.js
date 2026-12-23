@@ -1,7 +1,15 @@
 const { getDefaultConfig } = require('expo/metro-config');
+const { createHash } = require('crypto');
+const fs = require('fs');
 const path = require('path');
 
 const config = getDefaultConfig(__dirname);
+
+// Metro doesn't look at the Babel config when it reuses cached output, so a
+// change there would leave code from the old one in the build.
+config.cacheVersion = createHash('sha1')
+  .update(fs.readFileSync(path.join(__dirname, 'babel.config.js')))
+  .digest('hex');
 
 // Paper loads MaterialCommunityIcons with a runtime require, so Metro follows
 // it even though nothing in the app names that font. The component below
