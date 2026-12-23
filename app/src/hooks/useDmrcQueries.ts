@@ -7,6 +7,7 @@ import {
 import { useEffect, useMemo } from 'react';
 
 import { useDI } from '../di/DIContext';
+import type { StationCatalog } from '../services/dmrcService';
 import { catalogStaleTime, type Cached } from '../storage/catalogCache';
 import type { MetroNetwork, RouteStrategy, StationSearchResult } from '../types';
 import { queryKeys } from './queryKeys';
@@ -310,6 +311,8 @@ function filterStations(index: IndexedStation[], query: string): StationSearchRe
     .map((entry) => entry.station);
 }
 
+const stationsOf = (catalog: StationCatalog) => catalog.stations;
+
 /**
  * Every station on both networks.
  *
@@ -334,12 +337,12 @@ export function useStationsQuery() {
     queryKey: queryKeys.stationsUnified(),
     queryFn: () => dmrcService.getAllStationsAcrossNetworks(),
     enabled: !cachedStationsQuery.isPending,
-    initialData: () => cachedStationsQuery.data ?? undefined,
-    // The seed is an old copy, and may be missing an operator that couldn't be
-    // reached, so it must count as stale from the start. Without this,
-    // `staleTime` would treat it as fresh and nothing would be fetched.
-    initialDataUpdatedAt: 0,
-    staleTime: 5 * 60_000,
+    initialData: () =>
+      cachedStationsQuery.data ? { stations: cachedStationsQuery.data, live: false } : undefined,
+    // A saved copy may be old or missing an operator, so it stays stale and the
+    // next screen or reconnect asks again.
+    staleTime: (query) => (query.state.data?.live ? 5 * 60_000 : 0),
+    select: stationsOf,
   });
 }
 

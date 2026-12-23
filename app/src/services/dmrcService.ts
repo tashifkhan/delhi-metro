@@ -45,6 +45,12 @@ export interface PlanJourneyRequest {
   scope?: JourneyScope;
 }
 
+export interface StationCatalog {
+  stations: StationSearchResult[];
+  /** False when any operator couldn't be reached, so its part is a saved copy or missing. */
+  live: boolean;
+}
+
 /** A stored document, marked as an offline copy. `null` when nothing is stored. */
 function asCached<T>(
   document: { payload: T; savedAt: number } | null,
@@ -198,23 +204,19 @@ export class DmrcService {
     return stations.length > 0 ? stations : null;
   }
 
-  async getAllStationsAndRefreshCache(
-    network: MetroNetwork = 'dmrc',
-  ): Promise<StationSearchResult[]> {
+  private async getAllStationsAndRefreshCache(network: MetroNetwork): Promise<StationCatalog> {
     try {
       const stations = await this.searchStations('', network);
       const stored = stations.map(toStoredStation);
       await stationSearchCacheRepository.saveStations(stations, network);
       // The stored copy drops the facility lists, which no search screen
       // renders. Returning that shape keeps memory in line with the disk.
-      return stored.map(asSearchResult);
+      return { stations: stored.map(asSearchResult), live: true };
     } catch (error) {
       const cachedStations = await stationSearchCacheRepository.getStations(network).catch(() => null);
-      if (cachedStations) {
-        return cachedStations;
-      }
+      if (cachedStations) return { stations: cachedStations, live: false };
       const packed = await fromPack((pack) => pack.stations(network)).catch(() => null);
-      if (packed) return packed.payload;
+      if (packed) return { stations: packed.payload, live: false };
       throw error;
     }
   }
@@ -226,7 +228,7 @@ export class DmrcService {
    * selected network. The two catalogs are fetched independently, so one
    * operator being down still leaves the other searchable.
    */
-  async getAllStationsAcrossNetworks(): Promise<StationSearchResult[]> {
+  async getAllStationsAcrossNetworks(): Promise<StationCatalog> {
     const order: MetroNetwork[] = OPERATORS;
 
     const results = await Promise.allSettled(
@@ -237,7 +239,7 @@ export class DmrcService {
     for (const [index, result] of results.entries()) {
       if (result.status === 'fulfilled') {
         stations.push(
-          ...result.value.map((station) => ({ ...station, network: order[index] })),
+          ...result.value.stations.map((station) => ({ ...station, network: order[index] })),
         );
       }
     }
@@ -245,7 +247,7 @@ export class DmrcService {
     if (stations.length === 0 && results[0].status === 'rejected') {
       throw results[0].reason;
     }
-    return stations;
+    return { stations, live: results.every((result) => result.status === 'fulfilled' && result.value.live) };
   }
 
   getFirstLastTrain(request: JourneyRequest): Promise<FirstLastTrainResponse> {
