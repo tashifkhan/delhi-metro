@@ -3,6 +3,14 @@ import type { LinkingOptions } from '@react-navigation/native';
 import type { RootTabParamList } from './types';
 
 /**
+ * Station and line codes are upper case, and the screens compare them with the
+ * operators' lists. A link typed in lower case has to match too.
+ */
+const upper = (code: string) => code.toUpperCase();
+const stationDetail = { path: 'station/:stationCode', parse: { stationCode: upper } };
+const journeyResults = { path: 'journey/:fromCode/:toCode', parse: { fromCode: upper, toCode: upper } };
+
+/**
  * Client-side routes for the web build. Tab switches, pushed pages, and the
  * search query all land in the URL, so pages are shareable and the browser
  * back button works. Native ignores the https prefixes and behaves as before.
@@ -24,8 +32,8 @@ export const navigationLinking: LinkingOptions<RootTabParamList> = {
         path: '',
         screens: {
           Home: '',
-          JourneyResults: 'journey/:fromCode/:toCode',
-          StationDetail: 'station/:stationCode',
+          JourneyResults: journeyResults,
+          StationDetail: stationDetail,
           Settings: 'settings',
           OfflineData: 'settings/offline',
           Appearance: 'settings/appearance',
@@ -36,7 +44,7 @@ export const navigationLinking: LinkingOptions<RootTabParamList> = {
         path: 'map',
         screens: {
           MetroMap: '',
-          StationDetail: 'station/:stationCode',
+          StationDetail: stationDetail,
         },
       },
       NetworkTab: {
@@ -44,16 +52,16 @@ export const navigationLinking: LinkingOptions<RootTabParamList> = {
         path: 'lines',
         screens: {
           Network: '',
-          LineStations: ':lineCode',
-          StationDetail: 'station/:stationCode',
+          LineStations: { path: ':lineCode', parse: { lineCode: upper } },
+          StationDetail: stationDetail,
         },
       },
       SavedTab: {
         path: 'saved',
         screens: {
           Saved: '',
-          JourneyResults: 'journey/:fromCode/:toCode',
-          StationDetail: 'station/:stationCode',
+          JourneyResults: journeyResults,
+          StationDetail: stationDetail,
         },
       },
       AlertsTab: {

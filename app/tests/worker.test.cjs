@@ -94,6 +94,12 @@ test('an unknown station is a 404 that still starts the app', async () => {
   assert.match(await response.text(), /\/_expo\/static\/js/);
 });
 
+test('a lower-case link opens the station and names the upper-case address', async () => {
+  const response = await get('/station/rck');
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /<link rel="canonical" href="https:\/\/ncr-metro\.tashif\.codes\/station\/RCK">/);
+});
+
 test('an old station code redirects and keeps the query', async () => {
   const response = await get('/station/SKY?expanded=true');
   assert.equal(response.status, 301);
