@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.12.0] - 2026-12-26
 
 - When current line status can't be fetched, Plan, Network and Alerts say so and show when it was last known. Alerts used to say every line was running normally from an old copy.
+- Delhi trips show the platform and the train's direction again, and a trip with a change shows the right arrival time.
 - Fares, station pages and alerts that couldn't be refreshed are marked as saved copies, with the time they were saved.
 - Reversing a trip or changing a station no longer shows the old trip's fare while the new one loads.
 - Links to Noida stations open without flashing an error first.
