@@ -117,3 +117,72 @@ test('stored stations from every operator seed the search', async () => {
   stored.dmrc = stored.ncrtc = null;
   assert.equal(await new DmrcService({}).getCachedStations(), null);
 });
+
+/** The service over an API that answers until `fail` is set. */
+function loadService({ stored = null, writes = true } = {}) {
+  const api = { fail: false, answer: {} };
+  const service = new (load('src/services/dmrcService.ts', {
+    '../network': { OPERATORS: ['dmrc', 'nmrc', 'ncrtc'] },
+    '../offline/reader': { planOffline: async () => null, fromPack: async () => null },
+    './offlineStore': { offlineStore: { get: async () => null, put: async () => 200 } },
+    '../storage/popularRoutesRepository': {
+      popularRoutesRepository: {
+        savePlannedJourney: async () => {
+          if (!writes) throw new Error('storage is full');
+        },
+        getPlannedJourney: async () => stored,
+      },
+    },
+    '../storage/stationSearchCacheRepository': {},
+  }).DmrcService)({
+    get: async (path) => {
+      if (api.fail === true || path.includes(api.fail)) throw new Error('the API is down');
+      return api.answer;
+    },
+  });
+  return { api, service };
+}
+
+const trip = { fromStationCode: 'RCK', toStationCode: 'HCC', strategy: 'least-distance' };
+
+test('a fare that could not be refreshed is marked as saved, with the time it was fetched', async () => {
+  for (const journeyTime of [undefined, '2026-12-26T18:00:00.000']) {
+    const { api, service } = loadService({ stored: { plan: 'an older plan', savedAt: 1 } });
+    const live = await service.planJourneyWithLocalCache({ ...trip, journeyTime });
+    assert.equal(live.fromCache, false);
+
+    api.fail = true;
+    const again = await service.planJourneyWithLocalCache({ ...trip, journeyTime }, { ...live, savedAt: 123 });
+    assert.equal(again.data, live.data);
+    assert.equal(again.fromCache, true);
+    assert.equal(again.savedAt, 123);
+  }
+});
+
+test('a plan for a chosen time is never answered from storage', async () => {
+  const { api, service } = loadService({ stored: { plan: 'an older plan', savedAt: 1 } });
+  api.fail = true;
+  await assert.rejects(service.planJourneyWithLocalCache({ ...trip, journeyTime: '2026-12-26T18:00:00.000' }));
+  assert.equal((await service.planJourneyWithLocalCache(trip)).data, 'an older plan');
+});
+
+test('a fresh plan stays fresh when it cannot be stored', async () => {
+  const { api, service } = loadService({ stored: { plan: 'an older plan', savedAt: 1 }, writes: false });
+  const plan = await service.planJourneyWithLocalCache(trip);
+  assert.equal(plan.data, api.answer);
+  assert.equal(plan.fromCache, false);
+});
+
+test('one operator failing dates the merged line list by its saved part', async () => {
+  const { api, service } = loadService();
+  api.answer = [{ line_code: 'A' }];
+  const live = await service.getAllLinesAcrossNetworks();
+  assert.equal(live.fromCache, false);
+
+  api.fail = '/nmrc/';
+  // The other two answer again and are stored at 200.
+  const again = await service.getAllLinesAcrossNetworks({ ...live, savedAt: 123 });
+  assert.equal(again.data.length, 3);
+  assert.equal(again.fromCache, true);
+  assert.equal(again.savedAt, 123);
+});

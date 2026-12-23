@@ -88,7 +88,7 @@ export function NotificationsScreen() {
   const unreachable = shown.filter((n) => queries[n]?.isError && !queries[n]?.data);
   const offlineCopies = shown.filter((n) => queries[n]?.isOfflineCopy);
   const oldest = Math.min(
-    ...shown.map((n) => queries[n]?.dataUpdatedAt || Number.POSITIVE_INFINITY),
+    ...offlineCopies.map((n) => queries[n].savedAt ?? Number.POSITIVE_INFINITY),
   );
   const nothingAtAll = !loading && notices.length === 0 && unreachable.length === shown.length;
 

@@ -117,19 +117,22 @@ test('each network keeps its own copy', async () => {
   same(delhi.data, ['delhi']);
 });
 
-test('a failed refresh keeps the live copy instead of marking it offline', async () => {
+test('a failed refresh keeps the answer on screen and marks it as a saved copy', async () => {
   const { cache } = loadCache();
   const live = await cache.lines('dmrc', async () => ['delhi']);
+  // Storage holding something else shows which copy comes back.
+  await cache.lines('dmrc', async () => ['stored later']);
 
   const again = await cache.lines(
     'dmrc',
     async () => {
       throw new Error('offline');
     },
-    live,
+    { ...live, savedAt: 123 },
   );
-  assert.equal(again.fromCache, false);
   same(again.data, ['delhi']);
+  assert.equal(again.fromCache, true);
+  assert.equal(again.savedAt, 123, 'the time it was fetched, not the time the refresh failed');
 });
 
 test('the stored station catalog drops the facility lists', () => {
