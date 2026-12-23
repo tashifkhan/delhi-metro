@@ -220,8 +220,8 @@ export class DmrcService {
       // renders. Returning that shape keeps memory in line with the disk.
       return { stations: stored.map(asSearchResult), live: true };
     } catch (error) {
-      // The list in memory was fetched live or read from storage, so storage
-      // never has a newer one.
+      // The list in memory was fetched live or read from storage, so only
+      // another browser tab could have stored a newer one.
       if (shown.length > 0) return { stations: shown, live: false };
       const cachedStations = await stationSearchCacheRepository.getStations(network).catch(() => null);
       if (cachedStations) return { stations: cachedStations, live: false };

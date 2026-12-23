@@ -34,6 +34,7 @@ function offlineApp({ stored = {}, pack = null, plan = null } = {}) {
   const network = { up: false };
   const api = {
     get: async (url) => {
+      if (network.slow) return new Promise(() => {});
       if (!network.up) throw new TypeError('Failed to fetch');
       return url.includes('/stations/search')
         ? [{ id: 1, station_code: `LIVE-${url.split('/')[3]}`, station_name: 'Live', metro_lines: [] }]
@@ -65,18 +66,24 @@ function offlineApp({ stored = {}, pack = null, plan = null } = {}) {
   const { queryClient } = load('src/api/queryClient.ts', { '@tanstack/react-query': query });
   queryClient.mount();
 
-  const observers = new Map();
+  // One observer per `useQuery` call, in order, as React keeps them for a screen.
+  const observers = [];
+  let calls = 0;
   const useQuery = (options) => {
     // No cleanup timers, which would hold the test open for the app's 30 minutes.
     const full = queryClient.defaultQueryOptions({ ...options, gcTime: Infinity });
-    const known = observers.get(full.queryHash);
-    if (known) known.setOptions(full);
-    else {
-      const observer = new query.QueryObserver(queryClient, full);
-      observer.subscribe(() => {});
-      observers.set(full.queryHash, observer);
+    const at = calls++;
+    if (!observers[at]) {
+      observers[at] = new query.QueryObserver(queryClient, full);
+      observers[at].subscribe(() => {});
     }
-    return observers.get(full.queryHash).getCurrentResult();
+    const result = observers[at].getOptimisticResult(full);
+    observers[at].setOptions(full);
+    return result;
+  };
+  const render = (hook) => {
+    calls = 0;
+    return hook();
   };
   const mocks = {
     ...storage,
@@ -88,15 +95,16 @@ function offlineApp({ stored = {}, pack = null, plan = null } = {}) {
 
   return {
     network,
+    render,
     hooks: { ...load('src/hooks/useDmrcQueries.ts', mocks), ...load('src/hooks/useNetworkQueries.ts', mocks) },
     /** Renders the hook until `done`, the way a screen would. */
-    async settle(render, done) {
+    async settle(hook, done) {
       for (let i = 0; i < 300; i++) {
-        const result = render();
+        const result = render(hook);
         if (done(result)) return result;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
-      return render();
+      return render(hook);
     },
     close() {
       observers.forEach((observer) => observer.destroy());
@@ -154,6 +162,30 @@ test('frequent trips, which only exist on the phone, load after going offline', 
   try {
     const trips = await app.settle(() => app.hooks.usePopularRoutesQuery(5), ({ data }) => Boolean(data));
     assert.equal(trips.data?.[0]?.routeKey, 'RCK_HCC');
+  } finally {
+    app.close();
+  }
+});
+
+test('only the same trip keeps its plan on screen while another one loads', async () => {
+  const app = offlineApp({ plan: { source: 'offline' } });
+  try {
+    const ask = (from, to, strategy, time) => () => app.hooks.useJourneyPlanCachedQuery(from, to, strategy, time);
+    await app.settle(ask('RCK', 'HCC', 'least-distance'), ({ data }) => Boolean(data));
+
+    app.network.slow = true;
+    const fewer = app.render(ask('RCK', 'HCC', 'minimum-interchange'));
+    assert.equal(fewer.data?.source, 'offline');
+    assert.equal(fewer.isPlaceholderData, true);
+    assert.equal(fewer.savedAt, 5, 'it is still a saved copy while it stands in');
+    assert.ok(app.render(ask('RCK', 'HCC', 'minimum-interchange', '2026-12-26T18:00:00.000')).data);
+
+    for (const [from, to] of [['HCC', 'RCK'], ['RCK', 'NDI'], ['NDI', 'HCC']]) {
+      app.render(ask('RCK', 'HCC', 'least-distance'));
+      const other = app.render(ask(from, to, 'least-distance'));
+      assert.equal(other.data, undefined, `${from} to ${to} must not show the fare from Rajiv Chowk`);
+      assert.equal(other.isPending, true);
+    }
   } finally {
     app.close();
   }

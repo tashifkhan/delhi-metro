@@ -18,8 +18,10 @@ function transpile(path) {
  */
 function loadCache({ pack = null } = {}) {
   const storage = new Map();
+  const listeners = [];
   const sandbox = {
     window: {
+      addEventListener: (type, listener) => type === 'storage' && listeners.push(listener),
       localStorage: {
         getItem: (key) => storage.get(key) ?? null,
         setItem: (key, value) => storage.set(key, value),
@@ -53,6 +55,12 @@ function loadCache({ pack = null } = {}) {
     cache: evaluate('src/storage/catalogCache.ts').catalogCache,
     // The store reads `window` from this sandbox, not from the test.
     window: sandbox.window,
+    /** Another tab storing a value, which this one hears about. */
+    otherTab(key, value) {
+      if (key === null) storage.clear();
+      else storage.set(key, JSON.stringify(value));
+      listeners.forEach((listener) => listener({ key }));
+    },
   };
 }
 
@@ -152,6 +160,24 @@ test('the newest answer survives repeated failed refreshes when it could not be 
   const back = await cache.lines('dmrc', async () => ['live again'], second);
   assert.equal(back.fromCache, false);
   same((await cache.lines('dmrc', down, back)).data, ['live again']);
+});
+
+test('a newer copy stored by another tab is used after a failed refresh', async () => {
+  const { cache, otherTab } = loadCache();
+  const mine = await cache.lines('dmrc', async () => ['from this tab']);
+  same((await cache.lines('dmrc', down)).data, ['from this tab']);
+
+  otherTab('dmrc:offline:lines:dmrc', { payload: ['from the other tab'], savedAt: mine.savedAt + 1000 });
+  same(await cache.lines('dmrc', down, mine), {
+    data: ['from the other tab'],
+    savedAt: mine.savedAt + 1000,
+    fromCache: true,
+  });
+
+  otherTab('dmrc:appSettings', {});
+  same((await cache.lines('dmrc', down)).data, ['from the other tab']);
+  otherTab(null);
+  await assert.rejects(cache.lines('dmrc', down), /offline/);
 });
 
 test('a stored answer replaces an older one on screen', async () => {
