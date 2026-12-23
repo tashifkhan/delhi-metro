@@ -223,6 +223,33 @@ class EventLoopTests(unittest.TestCase):
     def test_older_failure_never_replaces_a_newer_value(self) -> None:
         self._finish_older_fetch_last(UpstreamApiError("timed out"))
 
+    def test_older_success_keeps_the_backoff_of_a_newer_failure(self) -> None:
+        clock = Clock(self)
+        cache = UpstreamCache[int](ttl=60, live=True, retry_after=90)
+        release = asyncio.Event()
+
+        async def older() -> int:
+            await release.wait()
+            return 1
+
+        first, second = asyncio.new_event_loop(), asyncio.new_event_loop()
+        self.addCleanup(first.close)
+        self.addCleanup(second.close)
+        waiting = first.create_task(cache.get(older))
+        first.run_until_complete(asyncio.sleep(0.01))
+        failing = AsyncMock(side_effect=UpstreamApiError("down"))
+        with self.assertRaises(UpstreamApiError):
+            second.run_until_complete(cache.get(failing))
+        release.set()
+        self.assertEqual(first.run_until_complete(waiting), 1)
+
+        # The value is used while it's fresh, and nobody asks again too soon.
+        self.assertEqual(second.run_until_complete(cache.read(failing)), (1, False))
+        clock.now += 61
+        with self.assertRaises(UpstreamApiError):
+            second.run_until_complete(cache.get(failing))
+        self.assertEqual(failing.await_count, 1)
+
     def test_ncrtc_reads_survive_a_new_loop(self) -> None:
         client = NCRTCClient()
         original = httpx.AsyncClient

@@ -1,6 +1,7 @@
 """Normalize station details while retaining NCRTC-specific metadata."""
 
 import asyncio
+from dataclasses import replace
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
@@ -66,6 +67,36 @@ def parse_details(payload: object) -> dict[str, StationDetails]:
     return indexed
 
 
+# The last good details feed, for the parts of a station page that aren't live.
+_last_details: Snapshot | None = None
+
+
+async def _details() -> Snapshot:
+    """Details for every station, or the last copy marked stale if that fails."""
+
+    global _last_details
+    try:
+        _last_details = await ncrtc_client.get(
+            f"{JOURNEY}/stations/v2/details",
+            parse_details,
+            live=True,
+            ttl=STATUS_SECONDS,
+        )
+    except UpstreamApiError:
+        if _last_details is None:
+            raise
+        return replace(_last_details, stale=True)
+    return _last_details
+
+
+def _forget_live_parts(row: dict) -> None:
+    """Blank what was only known when the copy was taken. `None` is unknown."""
+
+    for key in ("gates", "platforms", "lift", "escalator"):
+        row[key] = [{**item, "isOpen": None} for item in row.get(key) or []]
+    row["parkingCharges"] = None
+
+
 async def _parking_or_none() -> Snapshot | None:
     """Parking is an extra on this page, so its feed may fail alone."""
 
@@ -77,20 +108,13 @@ async def _parking_or_none() -> Snapshot | None:
 
 async def get_station_detail(code: str) -> StationDetail:
     station = await resolve(code)
-    snapshot, parking = await asyncio.gather(
-        # Says which lifts, gates and platforms are open.
-        ncrtc_client.get(
-            f"{JOURNEY}/stations/v2/details",
-            parse_details,
-            live=True,
-            ttl=STATUS_SECONDS,
-        ),
-        _parking_or_none(),
-    )
+    snapshot, parking = await asyncio.gather(_details(), _parking_or_none())
     details = snapshot.data.get(station.code)
     if details is None:
         raise UpstreamApiError(f"NCRTC station details missing for {station.code}")
     row = details.model_dump(mode="json")
+    if snapshot.stale:
+        _forget_live_parts(row)
     spaces = [
         item
         for item in (parking.data if parking else [])
@@ -129,7 +153,11 @@ async def get_station_detail(code: str) -> StationDetail:
                 gate_name=f"Gate {item['number']}",
                 gate_code=str(item["number"]),
                 divyang_friendly=item.get("hasSpecialAid"),
-                status="Open" if item.get("isOpen") else "Closed",
+                status=None
+                if snapshot.stale
+                else "Open"
+                if item.get("isOpen")
+                else "Closed",
             )
             for item in row.get("gates") or []
         ],

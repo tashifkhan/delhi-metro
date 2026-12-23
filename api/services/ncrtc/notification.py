@@ -49,8 +49,6 @@ async def _notices():
         return_exceptions=True,
     )
     unique = {}
-    if all(isinstance(item, UpstreamApiError) for item in snapshots):
-        raise UpstreamApiError("NCRTC passenger notices are unavailable")
     for path, snapshot in zip(paths, snapshots, strict=True):
         if isinstance(snapshot, UpstreamApiError):
             continue
@@ -66,6 +64,9 @@ async def _notices():
             stable_key = f"{path}:{row.code or row.id or url or title}"
             slug = "ncrtc-" + sha256(stable_key.encode()).hexdigest()[:12]
             unique.setdefault(slug, (title, url, row, snapshot))
+    # The app saves an empty list as "no notices", so only say that if it's known.
+    if not unique and any(isinstance(item, UpstreamApiError) for item in snapshots):
+        raise UpstreamApiError("NCRTC passenger notices are unavailable")
     return unique
 
 
