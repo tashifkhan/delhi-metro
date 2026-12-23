@@ -39,13 +39,13 @@ test('build:web runs the check last, so a deploy cannot skip it', () => {
   assert.match(scripts['deploy:web'], /^bun run build:web && /);
 });
 
-test('changing the Babel config drops what Metro cached under the old one', () => {
+for (const name of ['babel.config.js', 'app.json']) test(`changing ${name} drops what Metro cached under the old one`, () => {
   const version = () => {
     const file = require.resolve('../metro.config.js');
     delete require.cache[file];
     return require(file).cacheVersion;
   };
-  const config = path.resolve('babel.config.js');
+  const config = path.resolve(name);
   const read = fs.readFileSync;
   const before = version();
   assert.equal(version(), before);

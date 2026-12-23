@@ -5,11 +5,13 @@ const path = require('path');
 
 const config = getDefaultConfig(__dirname);
 
-// Metro doesn't look at the Babel config when it reuses cached output, so a
-// change there would leave code from the old one in the build.
-config.cacheVersion = createHash('sha1')
-  .update(fs.readFileSync(path.join(__dirname, 'babel.config.js')))
-  .digest('hex');
+// Metro doesn't look at these when it reuses cached output. An old Babel config
+// leaves its code in the build, and an old app.json its version on About.
+const cacheHash = createHash('sha1');
+for (const file of ['babel.config.js', 'app.json']) {
+  cacheHash.update(fs.readFileSync(path.join(__dirname, file)));
+}
+config.cacheVersion = cacheHash.digest('hex');
 
 // Paper loads MaterialCommunityIcons with a runtime require, so Metro follows
 // it even though nothing in the app names that font. The component below
