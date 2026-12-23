@@ -44,10 +44,14 @@ one caches by what a response is worth offline.
 
 - `/_expo/static/*`, `/assets/*` and `/icons/*` come from the cache first. They
   are content-hashed, so a hit is always the right file.
-- Navigations go to the network first and fall back to the cached copy of `/`.
-  Every client-side route runs the same app, so one copy answers all of them. A
+- Navigations go to the network and are not stored. Offline, the stored copy of
+  `/` answers all of them, since every client-side route runs the same app. A
   small script in that copy drops the front page's text when the address is
-  another page. A 404 is never cached.
+  another page.
+- That copy is refreshed on install and after each page load, and only once the
+  bundle it loads is stored. If the signal drops halfway through a new version,
+  the previous one keeps working. Only an install downloads a bundle for this.
+  Otherwise the page's own download is used.
 - `/api/*` is never cached and never intercepted. The app keeps its own copy
   of the catalogs and the journeys it already planned, and says on screen
   when it is showing that copy. A cached response here would arrive with a
@@ -58,8 +62,9 @@ worker holding a dev bundle outlives the session that created it.
 `bun run preview:web` serves the real export through Wrangler on 8787 and does
 register, so test installing there.
 
-Bump `CACHE` in `public/sw.js` when the caching rules change. The activate
-handler deletes every cache whose name no longer matches.
+Do not rename `CACHE` in `public/sw.js` when the caching rules change. The
+activate handler deletes every cache with another name, bundles included, and
+anyone who goes offline before the next page load is left with a blank app.
 
 ## Icons
 

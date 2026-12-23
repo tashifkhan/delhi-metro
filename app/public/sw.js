@@ -10,16 +10,41 @@
  * fare or a stale alert is worse than an error.
  */
 
+// Renaming this deletes every stored bundle on the next update, including the
+// one a page still on screen needs. Leave it unless the stored data is bad.
 const CACHE = 'ncr-metro-v1';
 const SHELL = '/';
 
+/** The hashed files a page loads. Without them a stored page opens to nothing. */
+function bundleFiles(html) {
+  return Array.from(html.matchAll(/(?:src|href)="(\/_expo\/static\/[^"]+)"/g), (match) => match[1]);
+}
+
+/**
+ * Bring the stored shell up to date, the files it loads first and the shell
+ * last. A shell without its bundle opens to nothing, so until the bundle is
+ * here the last working pair stays.
+ *
+ * Only an install downloads what is missing. After a deploy the page someone
+ * opened is already fetching the new bundle, and `cacheFirst` calls this again
+ * once that has been stored, so it is never downloaded twice.
+ */
+async function refreshShell({ download = false } = {}) {
+  const response = await fetch(new Request(SHELL, { cache: 'no-cache' }));
+  if (!response.ok) return;
+  const cache = await caches.open(CACHE);
+  const files = bundleFiles(await response.clone().text());
+  const stored = await Promise.all(files.map((file) => cache.match(file)));
+  const missing = files.filter((_, index) => !stored[index]);
+  if (missing.length > 0 && !download) return;
+  await Promise.all(missing.map((file) => cache.add(file)));
+  await cache.put(SHELL, response);
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE)
-      // A fresh copy of the shell, so the first offline load has something to
-      // start from. Failing here must not fail the install.
-      .then((cache) => cache.add(new Request(SHELL, { cache: 'reload' })))
+    refreshShell({ download: true })
+      // Failing here must not fail the install.
       .catch(() => {})
       .then(() => self.skipWaiting()),
   );
@@ -48,33 +73,37 @@ function isStaticAsset(url) {
   );
 }
 
-async function cacheFirst(request) {
+async function cacheFirst(event, afterStoring = () => {}) {
+  const { request } = event;
   const cached = await caches.match(request);
   if (cached) return cached;
 
   const response = await fetch(request);
   if (response.ok) {
-    const cache = await caches.open(CACHE);
-    cache.put(request, response.clone());
+    const copy = response.clone();
+    const store = async () => {
+      const cache = await caches.open(CACHE);
+      await cache.put(request, copy);
+      await afterStoring();
+    };
+    event.waitUntil(store().catch(() => {}));
   }
   return response;
 }
 
-async function networkFirst(request, fallback) {
+/**
+ * Pages come from the network and are not stored: they all run the same app, so
+ * the shell stands in for any of them offline. Earlier versions did store each
+ * page, and one of those copies is still better than an error.
+ */
+async function openPage(event) {
   try {
-    const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(CACHE);
-      cache.put(request, response.clone());
-    }
+    const response = await fetch(event.request);
+    if (response.ok) event.waitUntil(refreshShell().catch(() => {}));
     return response;
   } catch (error) {
-    const cached = await caches.match(request);
+    const cached = (await caches.match(SHELL)) || (await caches.match(event.request));
     if (cached) return cached;
-    if (fallback) {
-      const shell = await caches.match(fallback);
-      if (shell) return shell;
-    }
     throw error;
   }
 }
@@ -92,14 +121,17 @@ self.addEventListener('fetch', (event) => {
   // live. These go straight to the network.
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
 
-  if (isImmutable(url) || isStaticAsset(url)) {
-    event.respondWith(cacheFirst(request));
+  if (isImmutable(url)) {
+    event.respondWith(cacheFirst(event, refreshShell));
+    return;
+  }
+  if (isStaticAsset(url)) {
+    event.respondWith(cacheFirst(event));
     return;
   }
 
-  // Every other path is a client-side route, and the server answers all of
-  // them with the same shell. Offline, the copy already here answers instead.
+  // Every other path is a client-side route.
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, SHELL));
+    event.respondWith(openPage(event));
   }
 });
