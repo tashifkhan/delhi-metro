@@ -2,18 +2,22 @@
  * Cloudflare Worker that hosts the Expo web build.
  *
  * Static files are served straight from the `dist/` asset bundle — those
- * requests never reach this handler. What does reach it is everything the
- * bundle has no file for:
+ * requests never reach this handler. What does reach it is the front page and
+ * everything the bundle has no file for:
  *
  *   - the API and its documentation, reverse-proxied to the FastAPI backend so
  *     the browser talks to a single origin. The API sends no CORS headers, so a
  *     direct cross-origin call from the page would be blocked.
- *   - every other path, which falls through to the single-page app shell.
+ *   - the app's pages. They all share one HTML shell, and `site.ts` fills in
+ *     the title, share tags and text for the address asked for.
  */
+
+import { currentAddress, headTags, pageAt, rootHtml, sitemap } from './site';
 
 interface Env {
   ASSETS: Fetcher;
   API_ORIGIN: string;
+  VERSION: WorkerVersionMetadata;
 }
 
 /**
@@ -129,6 +133,44 @@ function buildUpstreamRequest(request: Request, path: string, apiOrigin: string)
   });
 }
 
+/** A file name the build never produced, such as a bundle from an older deploy. */
+function looksLikeFile(pathname: string): boolean {
+  return pathname.startsWith('/_expo/') || /\.[a-z0-9]+$/i.test(pathname);
+}
+
+/**
+ * The app shell with this address's title, tags and text in it.
+ *
+ * The result depends only on the address and what is deployed, so the deploy's
+ * id is its ETag and a repeat visit costs a 304.
+ */
+async function servePage(request: Request, env: Env, pathname: string): Promise<Response> {
+  const page = pageAt(pathname);
+  const etag = `W/"${env.VERSION.id}"`;
+  const headers = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'public, max-age=0, must-revalidate',
+    ...(page.status === 200 && { ETag: etag }),
+  };
+  if (page.status === 200 && request.headers.get('if-none-match')?.includes(etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+
+  const shell = await env.ASSETS.fetch(new URL('/', request.url));
+  if (!shell.ok) return shell;
+
+  const rewriter = new HTMLRewriter()
+    .on('title', { element: (title) => void title.setInnerContent(page.title) })
+    .on('meta[name="description"]', { element: (meta) => void meta.setAttribute('content', page.description) })
+    .on('head', { element: (head) => void head.append(headTags(page), { html: true }) })
+    .on('#root', { element: (root) => void root.setInnerContent(rootHtml(page, pathname), { html: true }) });
+  if (!page.app) {
+    // The app would open its front page here and hide the message.
+    rewriter.on('script[src^="/_expo/"]', { element: (script) => void script.remove() });
+  }
+  return rewriter.transform(new Response(shell.body, { status: page.status, headers }));
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
@@ -192,6 +234,21 @@ export default {
       return response;
     }
 
-    return env.ASSETS.fetch(request);
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
+    }
+    if (pathname === '/sitemap.xml') {
+      return new Response(sitemap(), {
+        headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+      });
+    }
+    if (looksLikeFile(pathname)) {
+      return new Response('Not found', { status: 404 });
+    }
+    const moved = currentAddress(pathname);
+    if (moved) {
+      return new Response(null, { status: 301, headers: { Location: moved + new URL(request.url).search } });
+    }
+    return servePage(request, env, pathname);
   },
 } satisfies ExportedHandler<Env>;
