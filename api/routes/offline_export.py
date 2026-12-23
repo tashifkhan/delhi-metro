@@ -2,18 +2,16 @@
 
 from fastapi import APIRouter, Request, Response
 
-from core.cdn import EXPORT_MANIFEST
+from core.cdn import EXPORT_MANIFEST, cdn
 from schemas.offline_export import ExportManifest
 from services.offline_export import export_store
 
 router = APIRouter(prefix="/export", tags=["export"])
 
 
-@router.get("/manifest")
-async def manifest(response: Response) -> ExportManifest:
-    artifact = await export_store.get()
-    response.headers["Cache-Control"] = EXPORT_MANIFEST
-    return artifact.manifest
+@router.get("/manifest", dependencies=[cdn(EXPORT_MANIFEST)])
+async def manifest() -> ExportManifest:
+    return (await export_store.get()).manifest
 
 
 @router.get("", response_class=Response)

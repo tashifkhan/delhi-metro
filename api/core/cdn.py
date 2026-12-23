@@ -3,92 +3,132 @@
 Vercel caches a function response only if it carries `s-maxage`. It removes the
 CDN directives before replying, so phones and browsers still ask every time.
 
-Each lifetime follows what a passenger would see if the answer were old. Set a
-policy on a route with `dependencies=[cdn(POLICY)]`. An error is built by an
-exception handler, which never sees these headers, so errors are not cached.
-A route that returns its own `Response` has to set the header itself.
+A route declares its policy with `dependencies=[cdn(POLICY)]`, and
+`CdnMiddleware` writes the header once the response is built:
+
+- Live answers get what is left of their age limit in `core.freshness`.
+- Errors, and answers with a missing, stale or fallback part, get `no-store`.
+- Only answers without live fields may be served stale.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from functools import lru_cache
+from math import inf
+from time import monotonic
 from typing import Any
 
-from fastapi import Depends, Response
+from fastapi import Depends
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from core import freshness
+from core.freshness import (
+    NOTICE_SECONDS,
+    PLAN_SECONDS,
+    STATUS_SECONDS,
+    Freshness,
+)
 
 _MINUTE = 60
 _HOUR = 60 * _MINUTE
 _DAY = 24 * _HOUR
 
 
-def _policy(
-    fresh: int, *, revalidate: int = 0, on_error: int = 0, browser: int = 0
-) -> str:
-    """Build a Cache-Control value.
+@dataclass(frozen=True, slots=True)
+class Live:
+    """For a fare, status, parking count or alert. Never served stale."""
+
+    seconds: int  # Counted from the start of the request, or an earlier fetch.
+
+
+@dataclass(frozen=True, slots=True)
+class Static:
+    """For data without live fields.
 
     `fresh` is served as is. For `revalidate` seconds after that the old copy is
     served while the CDN fetches a new one. `on_error` keeps the old copy in use
     if that fetch fails.
     """
 
-    parts = ["public", f"max-age={browser}", f"s-maxage={fresh}"]
-    if revalidate:
-        parts.append(f"stale-while-revalidate={revalidate}")
-    if on_error:
-        parts.append(f"stale-if-error={on_error}")
-    return ", ".join(parts)
+    fresh: int
+    revalidate: int = 0
+    on_error: int = 0
+    browser: int = 0
+
+    @property
+    def header(self) -> str:
+        parts = ["public", f"max-age={self.browser}", f"s-maxage={self.fresh}"]
+        if self.revalidate:
+            parts.append(f"stale-while-revalidate={self.revalidate}")
+        if self.on_error:
+            parts.append(f"stale-if-error={self.on_error}")
+        return ", ".join(parts)
 
 
-# The DMRC line list drives the app's disruption banner, so it is at most five
-# minutes old here. No `on_error`: the app marks its own offline copy as old,
-# and a silent "running normally" from the CDN would not be.
-LINE_STATUS = _policy(_MINUTE, revalidate=4 * _MINUTE)
-
-# Station pages carry lift and station status.
-STATION = _policy(5 * _MINUTE, revalidate=10 * _MINUTE, on_error=_HOUR)
-
-# NCRTC station pages include parking counts that this process keeps for a
-# minute, so a count is at most two minutes old.
-LIVE_STATION = _policy(_MINUTE)
+# DMRC lines, line stations and station pages. v1 routes have a status per stop.
+STATUS = Live(STATUS_SECONDS)
+NOTICES = Live(NOTICE_SECONDS)
+PLAN = Live(PLAN_SECONDS)
 
 # Names, codes, order, colours and booking links. These change with a new line.
-CATALOG = _policy(_HOUR, revalidate=_DAY, on_error=_DAY)
-
-# Up to fifteen minutes here. NMRC and NCRTC notices are already held for fifteen
-# in this process.
-NOTICES = _policy(5 * _MINUTE, revalidate=10 * _MINUTE, on_error=_DAY)
+CATALOG = Static(_HOUR, revalidate=_DAY, on_error=_DAY)
 
 # Map URLs contain a build hash and stop working when the operator redeploys.
-MAP_METADATA = _policy(15 * _MINUTE, revalidate=15 * _MINUTE, on_error=_DAY)
-MAP_FILE = _policy(_DAY, browser=_DAY)
-MAP_LAYOUT = _policy(_HOUR, revalidate=_HOUR)
+MAP_METADATA = Static(15 * _MINUTE, revalidate=15 * _MINUTE, on_error=_DAY)
+MAP_FILE = Static(_DAY, browser=_DAY)
+MAP_LAYOUT = Static(_HOUR, revalidate=_HOUR)
 
-# Published fares, routes and first and last trains for one station pair.
-FARE = _policy(5 * _MINUTE)
-
-# A v2 plan has clock times and the fare that applies right now.
-PLAN = _policy(_MINUTE)
-
-EXPORT_MANIFEST = _policy(5 * _MINUTE, revalidate=_HOUR, browser=5 * _MINUTE)
+EXPORT_MANIFEST = Static(5 * _MINUTE, revalidate=_HOUR, browser=5 * _MINUTE)
 
 
 @lru_cache
-def cdn(policy: str) -> Any:
-    """Route dependency that lets the CDN keep a successful response."""
+def cdn(policy: Live | Static) -> Any:
+    """Route dependency that declares how long the CDN may keep the answer."""
 
-    async def set_header(response: Response) -> None:
-        response.headers["Cache-Control"] = policy
+    async def declare() -> None:
+        if (parts := freshness.current()) is not None:
+            parts.policy = policy
 
-    return Depends(set_header)
+    return Depends(declare)
 
 
-def set_live(response: Response, *, fetched_at: datetime, stale: bool, ttl: int) -> None:
-    """Let the CDN keep live data only until this process would refetch it.
+def _cache_control(parts: Freshness, status: int, started: float) -> str:
+    if status >= 400 or not parts.storable:
+        return "no-store"
+    policy = parts.policy
+    if isinstance(policy, Static) and parts.expires_at == inf:
+        return policy.header
+    limit = policy.fresh if isinstance(policy, Static) else policy.seconds
+    left = int(min(started + limit, parts.expires_at) - monotonic())
+    return f"public, max-age=0, s-maxage={left}" if left > 0 else "no-store"
 
-    The passenger never sees data older than `ttl`, with or without the CDN.
+
+class CdnMiddleware:
+    """Writes `Cache-Control` on routes that declared a policy.
+
+    A route that sets the header itself keeps its own, as the map layout stream
+    and the offline bundle do.
     """
 
-    remaining = int(ttl - (datetime.now(UTC) - fetched_at).total_seconds())
-    if not stale and remaining > 0:
-        response.headers["Cache-Control"] = _policy(remaining)
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = monotonic()
+        with freshness.track() as parts:
+
+            async def send_with_policy(message: Message) -> None:
+                if message["type"] == "http.response.start" and parts.policy:
+                    MutableHeaders(scope=message).setdefault(
+                        "Cache-Control",
+                        _cache_control(parts, message["status"], started),
+                    )
+                await send(message)
+
+            await self.app(scope, receive, send_with_policy)

@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path
 
-from core.cdn import LINE_STATUS, STATION, cdn
+from core.cdn import STATUS, cdn
 from schemas.line import MetroLine
 from schemas.station import StationByLineItem
 from services.dmrc.line import list_lines
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/lines", tags=["lines"])
     "",
     response_model=list[MetroLine],
     summary="List metro lines",
-    dependencies=[cdn(LINE_STATUS)],
+    dependencies=[cdn(STATUS)],
     description=(
         "Returns Delhi Metro line metadata including line code, colors, terminal "
         "stations, and operational status."
@@ -33,7 +33,7 @@ async def list_lines_route() -> list[MetroLine]:
     "/{line_code}/stations",
     response_model=list[StationByLineItem],
     summary="List stations for a line",
-    dependencies=[cdn(STATION)],
+    dependencies=[cdn(STATUS)],
     description=(
         "Returns station sequence for a given line code such as `LN3`, `LN10`, "
         "or `LN11`."

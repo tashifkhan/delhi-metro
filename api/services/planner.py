@@ -8,6 +8,7 @@ import re
 from datetime import datetime
 from itertools import product
 
+from core import freshness
 from core.catalog import resolve_station as resolve_dmrc_station
 from core.catalog import to_legacy_code
 from core.config import settings
@@ -37,6 +38,7 @@ from services.smart_card import (
     combined_card_fare,
     is_airport_leg,
     local_departure,
+    next_fare_change,
     smart_card_fare,
 )
 from services.nmrc.catalog import get_station_catalog as get_nmrc_catalog
@@ -152,6 +154,7 @@ async def _plan_on_dmrc(
             exc,
         )
         fallback_reason = str(exc)
+        freshness.do_not_store()
 
     plan = await dmrc_planner.plan_journey(
         from_station_code=from_station_code,
@@ -218,9 +221,12 @@ def _interchange_station(
     )
 
 
-# One of these plans asks up to eight upstream questions. A failed plan is tried
-# again on the next request, since another walking link may answer.
-_cross_plans = UpstreamCache[PlannedJourney](ttl=300, retry_after=0, maxsize=256)
+# One of these plans asks up to eight upstream questions. One with a fallback leg,
+# or that couldn't compare every walking link, isn't kept, and a failed one is
+# tried again on the next request.
+_cross_plans = UpstreamCache[PlannedJourney](
+    live=True, ttl=freshness.PLAN_SECONDS, retry_after=0, maxsize=256
+)
 
 
 async def _plan_on_network(
@@ -232,6 +238,10 @@ async def _plan_on_network(
     exclude_airport_line: bool,
     source: JourneySource | None,
 ) -> PlannedJourney:
+    if journey_time is None:
+        # Priced for right now, so the plan can't outlive the current fare period.
+        now = local_departure(None)
+        freshness.expires_in((next_fare_change(now) - now).total_seconds())
     kwargs = {
         "from_station_code": origin,
         "to_station_code": destination,
@@ -276,16 +286,15 @@ async def _plan_cross_network(
         _canonical_code(from_station_code, from_network),
         _canonical_code(to_station_code, to_network),
     )
-    departure = local_departure(journey_time)
     key = (
         from_network,
         from_code,
         to_network,
         to_code,
         strategy,
-        departure.replace(second=0, microsecond=0)
+        local_departure(journey_time).replace(second=0, microsecond=0)
         if journey_time is not None
-        else departure.replace(minute=0, second=0, microsecond=0),
+        else None,
         exclude_airport_line,
         source,
         settings.sarthi_enabled,
@@ -472,6 +481,8 @@ async def _find_fastest(
             outcome, (ApiRequestError, UpstreamApiError)
         ):
             raise outcome
+        if isinstance(outcome, UpstreamApiError):
+            freshness.do_not_store()  # A faster link may be the one that failed.
     plans = [outcome for outcome in outcomes if not isinstance(outcome, BaseException)]
     if plans:
         return min(plans, key=lambda item: item[0])[1]

@@ -9,6 +9,7 @@ from urllib.parse import quote
 from pydantic import TypeAdapter
 
 from clients.dmrc import dmrc_client
+from core.freshness import STATUS_SECONDS
 from core.upstream_cache import UpstreamCache
 from core.validation import (
     normalize_dmrc_identifier,
@@ -27,10 +28,6 @@ from services.dmrc.line import line_badge, list_lines
 _station_search_adapter = TypeAdapter(list[StationSearchResult])
 _station_by_line_adapter = TypeAdapter(list[StationByLineItem])
 
-_CATALOG_TTL_SECONDS = 5 * 60
-_CATALOG_STALE_SECONDS = 24 * 60 * 60
-
-
 @dataclass(frozen=True, slots=True)
 class _Catalog:
     """Every station, and the line badges that search results are missing."""
@@ -39,14 +36,14 @@ class _Catalog:
     badges: dict[str, list[StationLineBadge]]
 
 
-# DMRC has 14 lines. The spare room is for unknown codes, which are also cached.
+# Each station carries its status. DMRC has 14 lines, and the spare room is for
+# unknown codes, which are also cached.
 _line_stations = UpstreamCache[list[StationByLineItem]](
-    ttl=_CATALOG_TTL_SECONDS, stale_for=_CATALOG_STALE_SECONDS, maxsize=32
+    live=True, ttl=STATUS_SECONDS, maxsize=32
 )
-# Rebuilding this costs one request per line.
-_catalog = UpstreamCache[_Catalog](
-    ttl=_CATALOG_TTL_SECONDS, stale_for=_CATALOG_STALE_SECONDS
-)
+# Names, codes and facilities only: no status. Rebuilding it can cost one request
+# per line, so an old copy is kept for a day in case DMRC is down.
+_catalog = UpstreamCache[_Catalog](ttl=5 * 60, stale_for=24 * 60 * 60)
 
 
 def normalize_station_code(code: str) -> str:

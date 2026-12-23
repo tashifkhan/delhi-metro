@@ -19,6 +19,7 @@ from clients.nmrc import nmrc_client
 from clients.sarthi import sarthi_client
 from core.analytics import AnalyticsMiddleware
 from core.canonical import CanonicalHostMiddleware
+from core.cdn import CdnMiddleware
 from core.config import settings
 from core.errors import ApiRequestError, UpstreamApiError
 from routes import dmrc, health, ncrtc, nmrc, offline_export, planner
@@ -98,6 +99,9 @@ app = FastAPI(
     ],
 )
 
+
+# Writes Cache-Control from how fresh the answer is.
+app.add_middleware(CdnMiddleware)
 
 # One OTLP span per request when OTEL_EXPORTER_OTLP_ENDPOINT is set (Honeycomb
 # in production). Without it nothing is sent. wait=True: Vercel can freeze the

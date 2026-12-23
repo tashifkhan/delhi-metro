@@ -1,6 +1,6 @@
 """Estimate operator smart-card fares from published discount rules."""
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
@@ -8,6 +8,9 @@ from schemas.planner import MetroNetwork, PlannedFare, PlannedLeg, SmartCardFare
 
 DELHI_TIMEZONE = ZoneInfo("Asia/Kolkata")
 _NATIONAL_HOLIDAYS = {(1, 26), (8, 15), (10, 2)}
+# DMRC publishes the 08:00–12:00 and 17:00–21:00 peak windows here:
+# https://x.com/OfficialDMRC/status/1227596461786796033
+_PEAK_WINDOWS = ((time(8), time(12)), (time(17), time(21)))
 
 
 def local_departure(value: datetime | None) -> datetime:
@@ -27,6 +30,24 @@ def is_special_day(departure: datetime) -> bool:
         departure.weekday() == 6
         or (departure.month, departure.day) in _NATIONAL_HOLIDAYS
     )
+
+
+def next_fare_change(departure: datetime) -> datetime:
+    """When a fare quoted for `departure` may stop being right.
+
+    That is the next edge of a peak window, or midnight, when a Sunday or
+    holiday can begin or end.
+    """
+
+    midnight = datetime.combine(
+        departure.date() + timedelta(days=1), time(), departure.tzinfo
+    )
+    edges = (
+        datetime.combine(departure.date(), edge, departure.tzinfo)
+        for window in _PEAK_WINDOWS
+        for edge in window
+    )
+    return min((edge for edge in edges if edge > departure), default=midnight)
 
 
 def token_amount(fare: PlannedFare, departure: datetime) -> float:
@@ -53,12 +74,10 @@ def smart_card_fare(
     token = token_amount(fare, departure)
     off_peak = False
     if network is MetroNetwork.DMRC:
-        # DMRC publishes the 08:00–12:00 and 17:00–21:00 peak windows here:
-        # https://x.com/OfficialDMRC/status/1227596461786796033
         # The additional off-peak discount excludes Airport Express:
         # https://x.com/OfficialDMRC/status/1975063449878003819
         clock = departure.time()
-        outside_peak = not (time(8) <= clock < time(12) or time(17) <= clock < time(21))
+        outside_peak = not any(start <= clock < end for start, end in _PEAK_WINDOWS)
         airport = min(
             token,
             airport_fare if airport_fare is not None else token if airport_line else 0,

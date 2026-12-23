@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import ssl
 from functools import lru_cache
 
 import httpx
+
+from core.per_loop import PerLoop
 
 
 @lru_cache(maxsize=1)
@@ -21,43 +22,24 @@ def ssl_context() -> ssl.SSLContext:
 
 
 class LoopBoundClient:
-    """Owns one `httpx.AsyncClient`, rebuilt when the running event loop changes.
+    """Owns one `httpx.AsyncClient` per event loop.
 
-    Pooled connections belong to the loop that opened them, and some runtimes
-    give each request a new loop.
+    Pooled connections belong to the loop that opened them.
     """
 
     def __init__(self) -> None:
-        self._client: httpx.AsyncClient | None = None
-        self._loop: asyncio.AbstractEventLoop | None = None
+        self._clients = PerLoop(lambda: self._build_client())
 
     def _build_client(self) -> httpx.AsyncClient:
         raise NotImplementedError
 
     async def _get_client(self) -> httpx.AsyncClient:
-        """Return a client bound to the running event loop."""
+        """Return the running event loop's client."""
 
-        loop = asyncio.get_running_loop()
-        if self._client is not None and self._loop is loop:
-            return self._client
-
-        previous = self._client
-        self._client = client = self._build_client()
-        self._loop = loop
-        await self._discard(previous)
-        return client
+        return self._clients.get()
 
     async def close(self) -> None:
-        """Close the client and its pooled connections."""
+        """Close the running event loop's client and its connections."""
 
-        client, self._client, self._loop = self._client, None, None
-        await self._discard(client)
-
-    @staticmethod
-    async def _discard(client: httpx.AsyncClient | None) -> None:
-        if client is None:
-            return
-        try:
+        if (client := self._clients.pop()) is not None:
             await client.aclose()
-        except RuntimeError:
-            pass  # Its event loop is already closed.

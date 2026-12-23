@@ -108,6 +108,7 @@ async def get_primary_maps_route(family: FamilyPath) -> MapAssetByFormatResponse
     response_class=RedirectResponse,
     status_code=307,
     summary="Redirect to map file URL",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Resolves a map asset by family+format and issues an HTTP redirect to "
         "the original DMRC static file URL."
@@ -123,15 +124,14 @@ async def download_map_redirect_route(
         family=family,
         format_filter=format_filter,
     )
-    return RedirectResponse(
-        url=str(asset.url), status_code=307, headers={"Cache-Control": MAP_METADATA}
-    )
+    return RedirectResponse(url=str(asset.url), status_code=307)
 
 
 @router.get(
     "/{family}/file",
     response_class=Response,
     summary="Proxy map file bytes",
+    dependencies=[cdn(MAP_FILE)],
     description=(
         "Downloads a resolved map file from DMRC and returns raw bytes from this "
         "API with correct content-type and content-disposition headers."
@@ -163,7 +163,6 @@ async def download_map_file_route(
         media_type=media_type,
         headers={
             "Content-Disposition": f'{disposition}; filename="{filename}"',
-            "Cache-Control": MAP_FILE,
             "X-Content-Type-Options": "nosniff",
         },
     )

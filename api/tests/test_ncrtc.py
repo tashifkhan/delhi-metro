@@ -57,10 +57,7 @@ class NCRTCProviderTests(unittest.TestCase):
         with (
             patch("clients.ncrtc.httpx.AsyncClient", side_effect=mock_client),
             patch.multiple(
-                ncrtc_client,
-                cache={},
-                expiry={},
-                locks={},
+                ncrtc_client, static=NCRTCClient().static, live=NCRTCClient().live
             ),
             TestClient(app) as client,
         ):
@@ -118,7 +115,7 @@ class NCRTCRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(first.stale)
         self.assertTrue(stale.stale)
         self.assertEqual(stale.fetched_at, first.fetched_at)
-        self.assertIs(cached, stale)
+        self.assertEqual(cached, stale)  # Without asking a fifth time.
 
     async def test_delhi_to_meerut_local_station_changes_lines(self):
         route = recorded("route-info")
@@ -149,10 +146,7 @@ class NCRTCRefreshTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ),
             patch.multiple(
-                ncrtc_client,
-                cache={},
-                expiry={},
-                locks={},
+                ncrtc_client, static=NCRTCClient().static, live=NCRTCClient().live
             ),
         ):
             plan = await plan_journey(

@@ -5,18 +5,19 @@ from __future__ import annotations
 from pydantic import TypeAdapter
 
 from clients.dmrc import dmrc_client
+from core.freshness import STATUS_SECONDS
 from core.upstream_cache import UpstreamCache
 from core.validation import validate_with_adapter
 from schemas.line import MetroLine, StationLineBadge
 
 _line_adapter = TypeAdapter(list[MetroLine])
 
-# Each line carries its service status, so an old copy is only kept briefly.
-_lines = UpstreamCache[list[MetroLine]](ttl=60, stale_for=10 * 60)
+# Each line carries its service status, which the app's disruption banner shows.
+_lines = UpstreamCache[list[MetroLine]](live=True, ttl=STATUS_SECONDS)
 
 
 async def list_lines() -> list[MetroLine]:
-    """Return the DMRC line catalog, at most a minute old while DMRC answers."""
+    """Return the DMRC line catalog, at most `STATUS_SECONDS` old."""
 
     return list(await _lines.get(_fetch_lines))
 

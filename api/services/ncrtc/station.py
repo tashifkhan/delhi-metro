@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from clients.ncrtc import Snapshot, ncrtc_client
 from core.errors import UpstreamApiError
+from core.freshness import STATUS_SECONDS
 from schemas.common import AssetImage, StationFacility
 from schemas.station import StationDetail
 from services.ncrtc.catalog import (
@@ -77,7 +78,13 @@ async def _parking_or_none() -> Snapshot | None:
 async def get_station_detail(code: str) -> StationDetail:
     station = await resolve(code)
     snapshot, parking = await asyncio.gather(
-        ncrtc_client.get(f"{JOURNEY}/stations/v2/details", parse_details),
+        # Says which lifts, gates and platforms are open.
+        ncrtc_client.get(
+            f"{JOURNEY}/stations/v2/details",
+            parse_details,
+            live=True,
+            ttl=STATUS_SECONDS,
+        ),
         _parking_or_none(),
     )
     details = snapshot.data.get(station.code)

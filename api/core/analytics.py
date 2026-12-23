@@ -285,15 +285,16 @@ class AnalyticsMiddleware:
                 pass
 
     async def _send(self, payload: dict) -> None:
-        # A pooled connection may have died while the function was frozen. The
-        # second try opens a new one, so the span isn't lost. Timeouts are not
-        # retried: that would double the wait.
-        for _ in range(2):
+        try:
+            client = await self.http._get_client()
             try:
-                client = await self.http._get_client()
                 await client.post(self.url, json=payload, headers=self.headers)
-                return
             except (httpx.NetworkError, httpx.RemoteProtocolError):
-                await self.http.close()
-            except Exception:
-                return
+                # A pooled connection may have died while the function was frozen.
+                # Send on a new one, so the span isn't lost. The shared client stays
+                # open: other spans may be using it. Timeouts are not retried, which
+                # would double the wait.
+                async with self.http._build_client() as client:
+                    await client.post(self.url, json=payload, headers=self.headers)
+        except Exception:
+            pass

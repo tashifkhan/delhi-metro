@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 
 from clients.frontend import frontend_client
 from core.errors import ApiRequestError, UpstreamApiError
+from core.per_loop import PerLoop
 from core.upstream_cache import UpstreamCache
 from schemas.map_asset import (
     MapAsset,
@@ -62,8 +63,7 @@ _assets = UpstreamCache[MapAssetListResponse](
     ttl=_CACHE_TTL_SECONDS, stale_for=24 * 60 * 60
 )
 _download_cache: dict[str, tuple[float, bytes, dict[str, str]]] = {}
-_cache_lock: asyncio.Lock | None = None
-_cache_lock_loop: asyncio.AbstractEventLoop | None = None
+_download_lock = PerLoop(asyncio.Lock)
 
 _ALLOWED_CONTENT_TYPES: dict[MapAssetType, frozenset[str]] = {
     MapAssetType.IMAGE: frozenset(
@@ -76,18 +76,6 @@ _ALLOWED_CONTENT_TYPES: dict[MapAssetType, frozenset[str]] = {
     ),
     MapAssetType.PDF: frozenset({"application/pdf"}),
 }
-
-
-def _get_cache_lock() -> asyncio.Lock:
-    """Return a map-cache lock bound to the current event loop."""
-
-    global _cache_lock, _cache_lock_loop
-
-    loop = asyncio.get_running_loop()
-    if _cache_lock is None or _cache_lock_loop is not loop:
-        _cache_lock = asyncio.Lock()
-        _cache_lock_loop = loop
-    return _cache_lock
 
 
 def _pick_file_type(path: str) -> MapAssetType | None:
@@ -273,7 +261,7 @@ async def download_asset(asset: MapAsset) -> tuple[bytes, dict[str, str]]:
     if cached and now - cached[0] < _CACHE_TTL_SECONDS:
         return cached[1], dict(cached[2])
 
-    async with _get_cache_lock():
+    async with _download_lock.get():
         now = time.monotonic()
         for path, item in list(_download_cache.items()):
             if now - item[0] >= _CACHE_TTL_SECONDS:

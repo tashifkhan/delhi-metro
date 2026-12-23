@@ -104,6 +104,7 @@ async def get_primary_maps_route(family: FamilyPath) -> MapAssetByFormatResponse
     response_class=RedirectResponse,
     status_code=307,
     summary="Redirect to the NMRC map file URL",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Resolves an NMRC map asset and issues an HTTP redirect to the original "
         "static file URL."
@@ -119,15 +120,14 @@ async def download_map_redirect_route(
         family=family,
         format_filter=format_filter,
     )
-    return RedirectResponse(
-        url=str(asset.url), status_code=307, headers={"Cache-Control": MAP_METADATA}
-    )
+    return RedirectResponse(url=str(asset.url), status_code=307)
 
 
 @router.get(
     "/{family}/file",
     response_class=Response,
     summary="Proxy the NMRC map file bytes",
+    dependencies=[cdn(MAP_FILE)],
     description=(
         "Downloads the resolved NMRC map file and returns raw bytes from this "
         "API with correct content-type and content-disposition headers."
@@ -150,7 +150,6 @@ async def download_map_file_route(
         media_type=headers.get("content-type", "image/jpeg"),
         headers={
             "Content-Disposition": 'inline; filename="nmrc-aqua-network-map.jpg"',
-            "Cache-Control": MAP_FILE,
             "X-Content-Type-Options": "nosniff",
         },
     )
