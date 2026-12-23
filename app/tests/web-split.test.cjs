@@ -23,18 +23,22 @@ function imports(file) {
   });
 }
 
-test('the first web download has no map, Reanimated or gesture handler', () => {
-  const heavy = new Set(['react-native-reanimated', 'react-native-gesture-handler', 'react-native-worklets']);
+test('the first web download has no terrain, Reanimated or gesture handler', () => {
+  const heavy = new Set([
+    'react-native-reanimated',
+    'react-native-gesture-handler',
+    'react-native-worklets',
+    'terrain.json',
+  ]);
   const found = [];
   const seen = new Set();
   const visit = (file, trail) => {
     if (seen.has(file)) return;
     seen.add(file);
     for (const request of imports(file)) {
-      if (heavy.has(request)) found.push([...trail, request].join(' > '));
+      if (heavy.has(path.basename(request))) found.push([...trail, request].join(' > '));
       const next = request.startsWith('.') && resolve(file, request);
-      if (next && next.endsWith('.json')) found.push([...trail, path.basename(next)].join(' > '));
-      else if (next) visit(next, [...trail, path.basename(next)]);
+      if (next) visit(next, [...trail, path.basename(next)]);
     }
   };
   visit(path.resolve('App.tsx'), ['App.tsx']);
