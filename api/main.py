@@ -145,8 +145,10 @@ async def handle_request_error(
 app.include_router(docs_router)
 
 app.include_router(health.router, prefix=API_V1_PREFIX)
-app.include_router(dmrc.router, prefix=API_V1_PREFIX)
-app.include_router(nmrc.router, prefix=API_V1_PREFIX)
+for router in dmrc.routers:
+    app.include_router(router, prefix=f"{API_V1_PREFIX}/dmrc")
+for router in nmrc.routers:
+    app.include_router(router, prefix=f"{API_V1_PREFIX}/nmrc")
 app.include_router(ncrtc.router, prefix=API_V1_PREFIX)
 app.include_router(offline_export.router, prefix=API_V1_PREFIX)
 

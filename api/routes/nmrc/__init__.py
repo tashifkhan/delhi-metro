@@ -10,11 +10,15 @@ from routes.booking import mount_booking
 from routes.nmrc import lines, maps, notifications, stations
 from schemas.planner import MetroNetwork
 
-router = APIRouter(prefix="/nmrc")
-mount_booking(router, MetroNetwork.NMRC)
-router.include_router(lines.router)
-router.include_router(stations.router)
-router.include_router(notifications.router)
-router.include_router(maps.router)
+booking = APIRouter()
+mount_booking(booking, MetroNetwork.NMRC)
 
-__all__ = ["router"]
+routers = (
+    booking,
+    lines.router,
+    stations.router,
+    notifications.router,
+    maps.router,
+)
+
+__all__ = ["routers"]

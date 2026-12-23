@@ -13,3 +13,9 @@ docs/
 **/ios/
 *.apk
 .env*
+# Only used by tests and by the scripts that build the checked-in data
+api/tests/
+api/scripts/
+api/data/terrainDetail.json
+api/data/*.webp
+api/data/*.csv

@@ -1,7 +1,9 @@
 """DMRC (Delhi Metro) routes, split by domain.
 
-Mounted as one router so `main.py` composes networks rather than individual
-domains; `routes/nmrc/` mirrors this shape for Noida Metro.
+`main.py` mounts each router under the network's prefix; `routes/nmrc/` mirrors
+this shape for Noida Metro. They are listed here and not nested in one parent
+router because FastAPI rebuilds every route each time a router is included,
+which showed up in cold starts.
 """
 
 from fastapi import APIRouter
@@ -10,12 +12,16 @@ from routes.booking import mount_booking
 from routes.dmrc import journeys, lines, maps, notifications, stations
 from schemas.planner import MetroNetwork
 
-router = APIRouter(prefix="/dmrc")
-mount_booking(router, MetroNetwork.DMRC)
-router.include_router(lines.router)
-router.include_router(stations.router)
-router.include_router(journeys.router)
-router.include_router(notifications.router)
-router.include_router(maps.router)
+booking = APIRouter()
+mount_booking(booking, MetroNetwork.DMRC)
 
-__all__ = ["router"]
+routers = (
+    booking,
+    lines.router,
+    stations.router,
+    journeys.router,
+    notifications.router,
+    maps.router,
+)
+
+__all__ = ["routers"]

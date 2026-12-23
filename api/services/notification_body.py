@@ -1,10 +1,14 @@
 """Read passenger notice HTML into ordered text and link blocks."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlsplit
 
-from lxml import etree, html
-
 from schemas.notification import NotificationBodyBlock
+
+if TYPE_CHECKING:
+    from lxml import etree
 
 _IGNORED = {"script", "style", "noscript", "iframe", "template", "svg"}
 _BOUNDARIES = {"p", "div", "article", "section", "ul", "ol", "table", "tr", "hr", "br"}
@@ -14,6 +18,8 @@ _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 def body_blocks(content: str, base_url: str) -> list[NotificationBodyBlock]:
     if not content.strip():
         return []
+    from lxml import html  # Most requests never parse HTML.
+
     root = html.fragment_fromstring(content, create_parent="div")
     result = []
     pending: list[str] = []
