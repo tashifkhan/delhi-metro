@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 import * as Network from 'expo-network';
 import { env } from '../config/env';
-import { useAppTheme } from '../theme/ThemeContext';
+import { useSettings } from '../theme/ThemeContext';
 import { packStore } from './store';
 import { invalidatePack } from './reader';
 import { syncPack, type SyncOutcome } from './sync';
@@ -22,6 +22,9 @@ interface OfflinePackApi {
 }
 
 const OfflinePackContext = createContext<OfflinePackApi | null>(null);
+
+/** The map only needs to know which pack is held, not every step of a sync. */
+const PackVersionContext = createContext<string | undefined>(undefined);
 
 function connectionOf(state: Network.NetworkState): Connection {
   if (state.isInternetReachable === false || state.isConnected === false) return 'none';
@@ -49,7 +52,7 @@ function connectionOf(state: Network.NetworkState): Connection {
  * holds background downloads until the phone is on Wi-Fi.
  */
 export function OfflinePackProvider({ children }: { children: ReactNode }) {
-  const { settings, settingsLoaded } = useAppTheme();
+  const { settings, settingsLoaded } = useSettings();
   const [meta, setMeta] = useState<PackMeta | null>(null);
   const [status, setStatus] = useState<Status>('idle');
   const [last, setLast] = useState<OfflinePackApi['last']>(null);
@@ -121,11 +124,20 @@ export function OfflinePackProvider({ children }: { children: ReactNode }) {
     [meta, status, last, run, remove],
   );
 
-  return <OfflinePackContext.Provider value={value}>{children}</OfflinePackContext.Provider>;
+  return (
+    <OfflinePackContext.Provider value={value}>
+      <PackVersionContext.Provider value={meta?.version}>{children}</PackVersionContext.Provider>
+    </OfflinePackContext.Provider>
+  );
 }
 
 export function useOfflinePack(): OfflinePackApi {
   const value = useContext(OfflinePackContext);
   if (!value) throw new Error('useOfflinePack needs an OfflinePackProvider');
   return value;
+}
+
+/** Version of the pack on this phone, or undefined without one. */
+export function usePackVersion(): string | undefined {
+  return useContext(PackVersionContext);
 }

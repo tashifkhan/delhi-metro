@@ -7,7 +7,7 @@ import { Card } from '../components/Card';
 import { Touchable } from '../components/Touchable';
 import { SectionHeader } from '../components/SectionHeader';
 import { useHaptics } from '../hooks/useHaptics';
-import { useAppTheme } from '../theme/ThemeContext';
+import { useAppTheme, useSettings } from '../theme/ThemeContext';
 import {
   DYNAMIC_PALETTE_ID,
   PALETTES,
@@ -203,8 +203,8 @@ function ToggleCard({
 
 export function AppearanceScreen() {
   const theme = useTheme();
-  const { settings, updateSettings, isDark, fills, dynamicAvailable, reduceMotionEnabled } =
-    useAppTheme();
+  const { isDark, fills, dynamicAvailable, reduceMotionEnabled } = useAppTheme();
+  const { settings, updateSettings } = useSettings();
   const material = settings.uiStyle === 'material';
 
   const availablePalettes = useMemo(

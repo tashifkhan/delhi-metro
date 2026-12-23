@@ -1,4 +1,4 @@
-export { ThemeProvider, useAppTheme } from './ThemeContext';
+export { ThemeProvider, useAppTheme, useSettings } from './ThemeContext';
 export { spacing } from './spacing';
 export { shape, radius } from './shape';
 export { emphasis, tabular, overline } from './typography';

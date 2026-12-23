@@ -5,7 +5,7 @@ import { useTheme } from 'react-native-paper';
 import { Card } from '../components/Card';
 import { SectionHeader } from '../components/SectionHeader';
 import { SettingDivider, SettingRow } from '../components/SettingRow';
-import { useAppTheme } from '../theme/ThemeContext';
+import { useAppTheme, useSettings } from '../theme/ThemeContext';
 import { useOfflinePack } from '../offline/OfflinePackContext';
 import { formatBytes } from '../offline/model';
 import type { HomeStackParamList } from '../navigation/types';
@@ -20,7 +20,8 @@ const MODE_NAMES = { system: 'follows the system', light: 'light', dark: 'dark' 
 export function SettingsScreen() {
   const navigation = useNavigation<Nav>();
   const theme = useTheme();
-  const { settings, updateSettings, fills } = useAppTheme();
+  const { fills } = useAppTheme();
+  const { settings, updateSettings } = useSettings();
   const pack = useOfflinePack();
 
   return (

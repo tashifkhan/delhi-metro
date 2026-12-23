@@ -5,7 +5,7 @@ import { SettingDivider, SettingRow } from '../components/SettingRow';
 import { LoadingIndicator } from '../components/loading/LoadingIndicator';
 import { useOfflinePack } from '../offline/OfflinePackContext';
 import { formatBytes } from '../offline/model';
-import { useAppTheme } from '../theme/ThemeContext';
+import { useAppTheme, useSettings } from '../theme/ThemeContext';
 import { spacing } from '../theme';
 
 function when(ms: number): string {
@@ -17,7 +17,8 @@ function when(ms: number): string {
  */
 export function OfflineDataScreen() {
   const theme = useTheme();
-  const { fills, settings, updateSettings } = useAppTheme();
+  const { fills } = useAppTheme();
+  const { settings, updateSettings } = useSettings();
   const pack = useOfflinePack();
   const syncing = pack.status === 'syncing';
 

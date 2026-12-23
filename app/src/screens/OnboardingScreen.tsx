@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Text, useTheme } from 'react-native-paper';
 import { Touchable } from '../components/Touchable';
-import { useAppTheme } from '../theme/ThemeContext';
+import { useAppTheme, useSettings } from '../theme/ThemeContext';
 import { useOfflinePack } from '../offline/OfflinePackContext';
 import { fetchManifest } from '../offline/sync';
 import { formatBytes } from '../offline/model';
@@ -63,7 +63,7 @@ function Choice({
 export function OnboardingScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { updateSettings } = useAppTheme();
+  const { updateSettings } = useSettings();
   const pack = useOfflinePack();
   const [step, setStep] = useState<Step>('fares');
   const [size, setSize] = useState<number | null>(null);
