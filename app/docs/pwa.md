@@ -65,10 +65,10 @@ gesture handler, is a second file called `laterScreens-*.js`.
 `src/navigation/screens.web.tsx` fetches it once the browser is idle, or
 straight away when the address is any page other than `/`.
 
-Both files sit under `/_expo/static/`, so the worker caches the second one when
-the page fetches it. A visitor who has only opened Plan can still open the map
-underground on a later visit. If the file can't be fetched, the screen says so
-and offers a reload.
+`build:web` ends by naming the second file and the icon font in `index.html`
+(`scripts/list-web-chunks.cjs`), so a worker that stores the files the page
+names has them all. The worker also caches it when the page fetches it. If the file
+can't be fetched, the screen says so and offers a reload.
 
 Add a screen to `laterScreens.ts` and to both `screens` files. Import it
 directly from a navigator and it moves into the first download, along with
