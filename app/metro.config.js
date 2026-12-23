@@ -8,6 +8,12 @@ const config = getDefaultConfig(__dirname);
 // draws the same names with Ionicons, which is the only font the app uses.
 const paperIcon = path.resolve(__dirname, 'src/icons/paperIcon');
 
+// Only the icons the app draws. See `scripts/subset-icons.cjs`.
+const iconFiles = {
+  'Fonts/Ionicons.ttf': path.resolve(__dirname, 'assets/icons/Ionicons.ttf'),
+  'glyphmaps/Ionicons.json': path.resolve(__dirname, 'assets/icons/Ionicons.json'),
+};
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   const fromPaper = context.originModulePath.includes(`${path.sep}react-native-paper${path.sep}`);
   if (
@@ -18,6 +24,10 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       moduleName.endsWith('/material-design-icons'))
   ) {
     return context.resolveRequest(context, paperIcon, platform);
+  }
+  const icons = Object.keys(iconFiles).find((name) => moduleName.endsWith(`/react-native-vector-icons/${name}`));
+  if (icons) {
+    return context.resolveRequest(context, iconFiles[icons], platform);
   }
   return context.resolveRequest(context, moduleName, platform);
 };
