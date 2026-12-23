@@ -119,20 +119,53 @@ test('each network keeps its own copy', async () => {
 
 test('a failed refresh keeps the answer on screen and marks it as a saved copy', async () => {
   const { cache } = loadCache();
-  const live = await cache.lines('dmrc', async () => ['delhi']);
-  // Storage holding something else shows which copy comes back.
-  await cache.lines('dmrc', async () => ['stored later']);
+  const older = await cache.lines('dmrc', async () => ['stored before']);
+  const live = { data: ['delhi'], savedAt: older.savedAt + 123, fromCache: false };
 
   const again = await cache.lines(
     'dmrc',
     async () => {
       throw new Error('offline');
     },
-    { ...live, savedAt: 123 },
+    live,
   );
   same(again.data, ['delhi']);
   assert.equal(again.fromCache, true);
-  assert.equal(again.savedAt, 123, 'the time it was fetched, not the time the refresh failed');
+  assert.equal(again.savedAt, live.savedAt, 'the time it was fetched, not the time the refresh failed');
+});
+
+const down = async () => {
+  throw new Error('offline');
+};
+
+test('the newest answer survives repeated failed refreshes when it could not be stored', async () => {
+  const { cache } = loadCache();
+  const older = await cache.lines('dmrc', async () => ['older, stored']);
+  const newest = { data: ['newest'], savedAt: older.savedAt + 1000, fromCache: false };
+
+  const first = await cache.lines('dmrc', down, newest);
+  const second = await cache.lines('dmrc', down, first);
+  for (const copy of [first, second]) {
+    same(copy, { data: ['newest'], savedAt: newest.savedAt, fromCache: true });
+  }
+
+  const back = await cache.lines('dmrc', async () => ['live again'], second);
+  assert.equal(back.fromCache, false);
+  same((await cache.lines('dmrc', down, back)).data, ['live again']);
+});
+
+test('a stored answer replaces an older one on screen', async () => {
+  const { cache } = loadCache();
+  const stored = await cache.lines('dmrc', async () => ['stored']);
+  const shown = { data: ['older'], savedAt: stored.savedAt - 1000, fromCache: true };
+  same((await cache.lines('dmrc', down, shown)).data, ['stored']);
+});
+
+test('an older offline pack never replaces an answer the app already had', async () => {
+  const { cache } = loadCache({ pack: { lines: () => ['from the pack'] } });
+  const shown = { data: ['had'], savedAt: 1000, fromCache: true };
+  same((await cache.lines('dmrc', down, shown)).data, ['had']);
+  same((await cache.lines('dmrc', down)).data, ['from the pack']);
 });
 
 test('the stored station catalog drops the facility lists', () => {
