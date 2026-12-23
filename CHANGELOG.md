@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-26
+
+- When current line status can't be fetched, Plan, Network and Alerts say so and show when it was last known. Alerts used to say every line was running normally from an old copy.
+- Fares, station pages and alerts that couldn't be refreshed are marked as saved copies, with the time they were saved.
+- Reversing a trip or changing a station no longer shows the old trip's fare while the new one loads.
+- Links to Noida stations open without flashing an error first.
+- The station picker opens and filters faster, and switching a setting no longer redraws every open screen.
+- The website opens faster. On a slow phone, Plan shows in about 3 seconds instead of 5, and station and line pages show their text before the app has loaded.
+- On the website, station search works after the connection drops, and losing signal during an update no longer leaves a blank page.
+- Every station and line has its own web page, title and link preview, and search engines can find them. Broken links say so.
+- The API runs in Mumbai and answers repeat requests from a cache. Fares, line status, parking and notices have an age limit, after which you get an error instead of an old answer.
+- The API docs list every endpoint with real responses, and the playground works again.
+
 ## [1.11.2] - 2026-12-18
 
 - On Android 14 and later, swipe back from Settings to preview Plan behind it. Drag back to the edge to cancel, or release to return to Plan.
