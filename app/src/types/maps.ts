@@ -13,10 +13,6 @@ export interface MapAsset {
   content_length: number | null;
 }
 
-export interface MapAssetListResponse {
-  assets: MapAsset[];
-}
-
 export interface MapAssetByFormatResponse {
   family: MapFamily;
   image: MapAsset | null;

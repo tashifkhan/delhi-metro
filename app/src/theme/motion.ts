@@ -53,5 +53,3 @@ export const spring = {
   /** No overshoot: use where an overshoot would look like a glitch. */
   effect: { stiffness: 420, damping: 40, mass: 1 },
 } as const;
-
-export const motion = { duration, easing, spring } as const;
