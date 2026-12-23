@@ -15,11 +15,8 @@ import type { NavigationProp, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Appbar, Text, useTheme } from 'react-native-paper';
-import {
-  useJourneyPlanCachedQuery,
-  useMetroLinesQuery,
-  useStationSearchQuery,
-} from '../hooks';
+import { useMetroLinesQuery, useStationsQuery } from '../hooks';
+import { useJourneyPlanCachedQuery } from '../hooks/useNetworkQueries';
 import { StrategyToggle } from '../components/StrategyToggle';
 import { RouteSegmentView } from '../components/RouteSegmentView';
 import { TransferSegmentView } from '../components/TransferSegmentView';
@@ -33,7 +30,7 @@ import { StationPicker } from '../components/StationPicker';
 import { Touchable } from '../components/Touchable';
 import { Reveal } from '../components/Reveal';
 import { RouteMap } from '../components/map/RouteMap';
-import { useAppTheme } from '../theme/ThemeContext';
+import { useAppTheme, useSettings } from '../theme/ThemeContext';
 import { useSaved } from '../saved/SavedContext';
 import { NETWORK_NAMES } from '../network';
 import type { MetroNetwork, PlannedFare, RouteStrategy } from '../types';
@@ -80,7 +77,8 @@ export function JourneyResultsScreen() {
   const navigation = useNavigation<Nav>();
   const { fromCode, toCode, journeyTime } = route.params;
   const theme = useTheme();
-  const { fills, settings } = useAppTheme();
+  const { fills } = useAppTheme();
+  const { settings } = useSettings();
   const saved = useSaved();
   const [strategy, setStrategy] = useState<RouteStrategy>(
     route.params.strategy ?? 'least-distance',
@@ -187,7 +185,7 @@ export function JourneyResultsScreen() {
   }, [isFocused, isPending, isPlaceholderData, plan, isError, journeyKey, haptics]);
 
   const { data: lines } = useMetroLinesQuery();
-  const { data: allStations } = useStationSearchQuery('');
+  const { data: allStations } = useStationsQuery();
 
   const swipeHint = useRef(new Animated.Value(0)).current;
   const canSwipe = !plan || plan.networks.length === 0 || plan.networks.includes('dmrc');

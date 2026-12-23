@@ -20,7 +20,7 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useTheme } from 'react-native-paper';
 import { useAppTheme } from '../../theme/ThemeContext';
-import { useOfflinePack } from '../../offline/OfflinePackContext';
+import { usePackVersion } from '../../offline/OfflinePackContext';
 import type { MapStation } from './networkData';
 import { placeLabels, type Box } from './labels';
 import type { RouteOverlay } from './routeOverlay';
@@ -174,8 +174,7 @@ export const NetworkMapCanvas = memo(forwardRef<NetworkMapHandle, Props>(functio
 
   // Zoomed in, the detailed relief replaces the overview. It loads on first
   // use; the overview stays up until it arrives.
-  const { meta } = useOfflinePack();
-  const packVersion = meta?.version;
+  const packVersion = usePackVersion();
   const [terrainPack, setTerrainPack] = useState<{ version: string; detail: TerrainDetail | null } | null>(null);
   const packLoaded = terrainPack?.version === packVersion;
   const detail = packLoaded ? terrainPack?.detail : null;

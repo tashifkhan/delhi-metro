@@ -6,6 +6,7 @@ import type { Cached } from '../storage/catalogCache';
 import type { MapAssetByFormatResponse, MapFamily } from '../types';
 import { queryKeys } from './queryKeys';
 import { useMetroNetwork } from '../network';
+import { withFields } from './useDmrcQueries';
 
 function isCachedMap(
   value: Cached<MapAssetByFormatResponse> | MapAssetByFormatResponse | undefined,
@@ -20,6 +21,7 @@ export function useMapFamilyPrimaryQuery(family: MapFamily) {
   const key = hashKey(queryKey);
 
   useEffect(() => {
+    if (client.getQueryData(queryKey) !== undefined) return;
     let cancelled = false;
     void mapService.getCachedFamilyPrimaryMaps(family, network).then((stored) => {
       if (cancelled || !stored) return;
@@ -53,9 +55,8 @@ export function useMapFamilyPrimaryQuery(family: MapFamily) {
   const envelope = query.data;
   const cached = isCachedMap(envelope);
 
-  return {
-    ...query,
+  return withFields(query, {
     data: cached ? envelope.data : envelope,
     isOfflineCopy: cached && envelope.fromCache,
-  };
+  });
 }

@@ -33,13 +33,14 @@ export function RouteMap({ legs, colorFor, height = 280, onOpenMap, style }: Pro
   const { geometry } = useLiveGeometry();
   const mapRef = useRef<NetworkMapHandle>(null);
   const [cardWidth, setCardWidth] = useState(0);
+  const hasChip = Boolean(onOpenMap);
   // Keep names out from under the "Open in Map" chip in the bottom corner.
   const obstacles = useMemo(
     () =>
-      onOpenMap && cardWidth > 0
+      hasChip && cardWidth > 0
         ? [{ x0: cardWidth - CHIP_WIDTH - spacing.md - 4, y0: height - CHIP_HEIGHT - spacing.md - 4, x1: cardWidth, y1: height }]
         : [],
-    [onOpenMap, cardWidth, height],
+    [hasChip, cardWidth, height],
   );
 
   const overlay = useMemo(
@@ -60,7 +61,7 @@ export function RouteMap({ legs, colorFor, height = 280, onOpenMap, style }: Pro
         <NetworkMapCanvas
           ref={mapRef}
           selectedCode={null}
-          onSelect={() => undefined}
+          onSelect={ignoreTap}
           route={overlay}
           fit={overlay.bounds}
           wheelZoom="modifier"
@@ -88,6 +89,9 @@ export function RouteMap({ legs, colorFor, height = 280, onOpenMap, style }: Pro
     </NetworkGeometryProvider>
   );
 }
+
+/** Outside the component, so the map keeps the same handler and isn't redrawn. */
+const ignoreTap = () => undefined;
 
 const CHIP_WIDTH = 140;
 const CHIP_HEIGHT = 36;

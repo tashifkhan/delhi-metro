@@ -1,6 +1,5 @@
 import {
   hashKey,
-  keepPreviousData,
   useQuery,
   useQueryClient,
   type QueryFunctionContext,
@@ -9,16 +8,23 @@ import { useEffect, useMemo } from 'react';
 
 import { useDI } from '../di/DIContext';
 import { catalogStaleTime, type Cached } from '../storage/catalogCache';
-import type {
-  JourneyScope,
-  MetroNetwork,
-  RouteStrategy,
-  StationSearchResult,
-} from '../types';
+import type { MetroNetwork, RouteStrategy, StationSearchResult } from '../types';
 import { queryKeys } from './queryKeys';
 import { useMetroNetwork } from '../network';
 
 const NON_ALPHANUMERIC_REGEX = /[^A-Z0-9]/g;
+
+/**
+ * A query result with some fields replaced.
+ *
+ * React Query notes which fields a screen reads and renders it again only when
+ * one of those changes. Spreading the result reads all of them, so screens
+ * rendered each time any fetch started or finished. Inheriting from the result
+ * leaves each read to the screen.
+ */
+export function withFields<Q extends object, F extends object>(query: Q, fields: F): Omit<Q, keyof F> & F {
+  return Object.create(query, Object.getOwnPropertyDescriptors(fields));
+}
 
 /**
  * Run a catalog query and hand screens the payload, not the cache envelope.
@@ -26,7 +32,7 @@ const NON_ALPHANUMERIC_REGEX = /[^A-Z0-9]/g;
  * `isOfflineCopy` is true only when the payload was served from storage
  * because the network failed. Screens use it to say the copy may be old.
  */
-function useCachedQuery<T>(
+export function useCachedQuery<T>(
   options: Omit<Parameters<typeof useQuery<Cached<T>>>[0], 'queryFn'> & {
     /** Read the copy already on disk so the screen paints before the network answers. */
     readCache: () => Promise<Cached<T> | null>;
@@ -42,6 +48,7 @@ function useCachedQuery<T>(
   // is first created, which is before this read resolves. Set the data once
   // it arrives, but never over a response that landed in the meantime.
   useEffect(() => {
+    if (client.getQueryData(queryKey) !== undefined) return;
     let cancelled = false;
     void readCache().then((stored) => {
       if (cancelled || !stored) return;
@@ -64,11 +71,10 @@ function useCachedQuery<T>(
     staleTime: catalogStaleTime,
   });
 
-  return {
-    ...query,
+  return withFields(query, {
     data: query.data?.data,
     isOfflineCopy: query.data?.fromCache === true,
-  };
+  });
 }
 
 function normalizeForFuzzyMatch(value: string): string {
@@ -238,12 +244,18 @@ interface IndexedStation {
   tokens: string[];
 }
 
+const indexes = new WeakMap<StationSearchResult[], IndexedStation[]>();
+
 /**
  * Uppercasing and splitting a name is most of the cost of a keystroke, and
- * the catalog does not change while someone is typing. Done once per catalog.
+ * the catalog does not change while someone is typing. Done once per catalog,
+ * however many search fields are open on it.
  */
 function indexStations(stations: StationSearchResult[]): IndexedStation[] {
-  return stations.map((station) => {
+  const known = indexes.get(stations);
+  if (known) return known;
+
+  const index = stations.map((station) => {
     const name = station.station_name.toUpperCase();
     const code = station.station_code.toUpperCase();
     return {
@@ -258,6 +270,8 @@ function indexStations(stations: StationSearchResult[]): IndexedStation[] {
         .filter((token) => token.length > 0),
     };
   });
+  indexes.set(stations, index);
+  return index;
 }
 
 function scoreIndexed(entry: IndexedStation, query: string): number | null {
@@ -302,14 +316,14 @@ function filterStations(index: IndexedStation[], query: string): StationSearchRe
  * deliberately independent of the selected network, which only scopes alerts
  * and the map.
  */
-function useAllStationsQuery() {
+export function useStationsQuery() {
   const { dmrcService } = useDI();
 
-  // Seeded from the DMRC cache because it is the larger catalog and the one
-  // most likely to be present offline; NMRC stations join when the fetch lands.
+  // Seeded with the copies from the last visit, so search works at once and
+  // without a connection.
   const cachedStationsQuery = useQuery({
-    queryKey: queryKeys.stationsCache('dmrc'),
-    queryFn: () => dmrcService.getCachedStations('dmrc'),
+    queryKey: queryKeys.stationsCache(),
+    queryFn: () => dmrcService.getCachedStations(),
     staleTime: Infinity,
   });
 
@@ -317,63 +331,13 @@ function useAllStationsQuery() {
     queryKey: queryKeys.stationsUnified(),
     queryFn: () => dmrcService.getAllStationsAcrossNetworks(),
     enabled: !cachedStationsQuery.isPending,
-    initialData: () =>
-      cachedStationsQuery.data?.map((station) => ({
-        ...station,
-        network: 'dmrc' as const,
-      })) ?? undefined,
-    // The seed is only the DMRC half, so it must count as stale from the
-    // start. Without this, `staleTime` would treat the partial list as fresh
-    // and the NMRC catalog would never be fetched.
+    initialData: () => cachedStationsQuery.data ?? undefined,
+    // The seed is an old copy, and may be missing an operator that couldn't be
+    // reached, so it must count as stale from the start. Without this,
+    // `staleTime` would treat it as fresh and nothing would be fetched.
     initialDataUpdatedAt: 0,
     staleTime: 5 * 60_000,
   });
-}
-
-/**
- * Resolve a station code to the network that publishes it.
- *
- * Journeys are keyed and cached by the networks they touch, and the API needs
- * a network hint for codes it cannot resolve, so both come from the catalog
- * rather than from pattern-matching the code.
- */
-export function useStationNetworkLookup() {
-  const { data: stations } = useAllStationsQuery();
-
-  return useMemo(() => {
-    const byCode = new Map<string, MetroNetwork>();
-    for (const station of stations ?? []) {
-      if (station.network) {
-        byCode.set(station.station_code.trim().toUpperCase(), station.network);
-      }
-    }
-    return (code: string): MetroNetwork | undefined =>
-      byCode.get(code.trim().toUpperCase());
-  }, [stations]);
-}
-
-/**
- * Which network(s) a journey runs on, used for cache keys and for the API's
- * network hint. Derived only from the stations themselves, so planning never
- * depends on a selected network.
- */
-export function useJourneyNetworks(fromStationCode: string, toStationCode: string) {
-  const networkOf = useStationNetworkLookup();
-
-  return useMemo(() => {
-    const from = networkOf(fromStationCode);
-    const to = networkOf(toStationCode);
-    const scope: JourneyScope =
-      from && to && from !== to ? 'combined' : (from ?? to ?? 'dmrc');
-
-    return {
-      scope,
-      // The API detects the network from resolvable codes; this only matters
-      // when a code is absent from both catalogs.
-      hint: from ?? to ?? 'dmrc',
-      isCrossNetwork: scope === 'combined',
-    };
-  }, [fromStationCode, toStationCode, networkOf]);
 }
 
 /**
@@ -389,22 +353,6 @@ export function useMetroLinesQuery() {
     load: (shown) => dmrcService.getAllLinesAcrossNetworks(shown),
     readCache: () => dmrcService.getCachedLines(),
   });
-}
-
-/** Resolve a line code to the network that runs it. */
-export function useLineNetworkLookup() {
-  const { data: lines } = useMetroLinesQuery();
-
-  return useMemo(() => {
-    const byCode = new Map<string, MetroNetwork>();
-    for (const line of lines ?? []) {
-      if (line.network) {
-        byCode.set(line.line_code.trim().toUpperCase(), line.network);
-      }
-    }
-    return (code: string): MetroNetwork | undefined =>
-      byCode.get(code.trim().toUpperCase());
-  }, [lines]);
 }
 
 /** Notices for one operator. Defaults to the selected network. */
@@ -444,22 +392,15 @@ export function useNotificationDetailQuery(
 
 export function useStationSearchQuery(query: string) {
   const normalizedQuery = query.trim();
-  const allStationsQuery = useAllStationsQuery();
+  const stationsQuery = useStationsQuery();
+  const stations = stationsQuery.data;
 
-  const index = useMemo(
-    () => indexStations(allStationsQuery.data ?? []),
-    [allStationsQuery.data],
+  const matches = useMemo(
+    () => (stations ? filterStations(indexStations(stations), normalizedQuery) : []),
+    [stations, normalizedQuery],
   );
 
-  const filteredResults = useMemo(
-    () => filterStations(index, normalizedQuery),
-    [index, normalizedQuery],
-  );
-
-  return {
-    ...allStationsQuery,
-    data: filteredResults,
-  };
+  return withFields(stationsQuery, { data: matches });
 }
 
 export function useFirstLastTrainQuery(
@@ -481,89 +422,10 @@ export function useFirstLastTrainQuery(
   });
 }
 
-export function useJourneyPlanCachedQuery(
-  fromStationCode: string,
-  toStationCode: string,
-  strategy: RouteStrategy,
-  journeyTime?: string,
-) {
-  const { dmrcService } = useDI();
-  const { scope, hint } = useJourneyNetworks(fromStationCode, toStationCode);
-  const query = useQuery({
-    queryKey: queryKeys.journeyPlanCached(
-      scope,
-      fromStationCode,
-      toStationCode,
-      strategy,
-      journeyTime,
-    ),
-    queryFn: (context) =>
-      dmrcService.planJourneyWithLocalCache(
-        {
-          fromStationCode,
-          toStationCode,
-          strategy,
-          journeyTime,
-          network: hint,
-          scope,
-        },
-        context.client.getQueryData(context.queryKey),
-      ),
-    enabled: fromStationCode.length > 1 && toStationCode.length > 1,
-    // A stored plan is shown because the network failed, so it stays stale
-    // and refetches as soon as a connection is back. A live plan keeps the
-    // short window it had before.
-    staleTime: (query) => (query.state.data?.fromCache ? 0 : 2 * 60_000),
-    // Keep the last strategy's plan on screen while the other strategy loads.
-    placeholderData: keepPreviousData,
-  });
-
-  return {
-    ...query,
-    data: query.data?.data,
-    /** Set when this plan was read from storage rather than planned just now. */
-    savedAt: query.data?.fromCache ? query.data.savedAt : null,
-  };
-}
-
 export function usePopularRoutesQuery(limit = 5) {
   const { dmrcService } = useDI();
   return useQuery({
     queryKey: queryKeys.popularRoutes(limit),
     queryFn: () => dmrcService.getPopularRoutes(limit),
-  });
-}
-
-export function useStationsByLineQuery(lineCode: string) {
-  const { dmrcService } = useDI();
-  const { network: selectedNetwork } = useMetroNetwork();
-  const networkOf = useLineNetworkLookup();
-
-  // The line list spans operators, so the line itself decides where its
-  // stations are fetched from.
-  const network = networkOf(lineCode) ?? selectedNetwork;
-
-  return useCachedQuery({
-    queryKey: queryKeys.stationsByLine(network, lineCode),
-    load: (shown) => dmrcService.getStationsByLine(lineCode, network, shown),
-    enabled: lineCode.trim().length > 0,
-    readCache: () => dmrcService.getCachedStationsByLine(lineCode, network),
-  });
-}
-
-export function useStationDetailQuery(stationCode: string) {
-  const { dmrcService } = useDI();
-  const { network: selectedNetwork } = useMetroNetwork();
-  const networkOf = useStationNetworkLookup();
-
-  // Search spans both operators, so the station's own network decides where
-  // its detail is fetched from — not whichever network happens to be selected.
-  const network = networkOf(stationCode) ?? selectedNetwork;
-
-  return useCachedQuery({
-    queryKey: queryKeys.stationDetail(network, stationCode),
-    load: (shown) => dmrcService.getStationDetail(stationCode, network, shown),
-    enabled: stationCode.trim().length > 0,
-    readCache: () => dmrcService.getCachedStationDetail(stationCode, network),
   });
 }
