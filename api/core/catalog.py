@@ -25,11 +25,8 @@ class SarthiStation:
     id: str
     code: str
     name: str
-    commercial_name: str | None
-    lines: tuple[str, ...]
     latitude: float | None
     longitude: float | None
-    status: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,8 +36,6 @@ class CanonicalStation:
     slug: str
     name: str
     legacy_code: str
-    legacy_id: int | None
-    legacy_lines: tuple[str, ...]
     sarthi: tuple[SarthiStation, ...]
 
     @property
@@ -81,11 +76,8 @@ def _parse_sarthi(raw: dict) -> SarthiStation:
         id=str(raw["id"]),
         code=str(raw["code"]).upper(),
         name=str(raw["name"]),
-        commercial_name=raw.get("commercial_name"),
-        lines=tuple(raw.get("lines") or ()),
         latitude=raw.get("latitude"),
         longitude=raw.get("longitude"),
-        status=raw.get("status"),
     )
 
 
@@ -103,8 +95,6 @@ def get_catalog() -> StationCatalog:
                 slug=raw["slug"],
                 name=raw["name"],
                 legacy_code=str(legacy.get("code", "")).upper(),
-                legacy_id=legacy.get("id"),
-                legacy_lines=tuple(legacy.get("lines") or ()),
                 sarthi=tuple(_parse_sarthi(item) for item in raw.get("sarthi") or ()),
             )
         )
