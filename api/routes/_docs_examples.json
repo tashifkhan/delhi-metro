@@ -1,0 +1,469 @@
+{
+ "health": {
+  "status": "ok"
+ },
+ "lines": [
+  {
+   "id": 2,
+   "name": "Line 2",
+   "line_color": "Yellow Line",
+   "line_code": "LN2",
+   "primary_color_code": "#f6d71a",
+   "secondary_color_code": "#fffdf0",
+   "class_primary": "yellow",
+   "class_secondary": null,
+   "start_station": "MILLENNIUM CITY CENTRE GURUGRAM",
+   "end_station": "SAMAYPUR BADLI",
+   "show_in_frontend": true,
+   "status": "Normal Service"
+  }
+ ],
+ "line_stations": [
+  {
+   "id": 48,
+   "station_name": "SAMAYPUR BADLI",
+   "station_code": "SPBI",
+   "station_facility": [],
+   "metro_lines": [],
+   "interchange": false,
+   "status": "Station Open"
+  },
+  {
+   "id": 49,
+   "station_name": "ROHINI SECTOR - 18, 19",
+   "station_code": "RISE",
+   "station_facility": [],
+   "metro_lines": [],
+   "interchange": false,
+   "status": "Station Open"
+  }
+ ],
+ "station_search": [
+  {
+   "id": 20,
+   "station_name": "RAJIV CHOWK",
+   "station_code": "RCK",
+   "station_facility": [],
+   "metro_lines": [
+    {
+     "line_id": 2,
+     "line_code": "LN2",
+     "line_name": "Line 2",
+     "line_color": "Yellow Line",
+     "primary_color_code": "#f6d71a"
+    },
+    {
+     "line_id": 3,
+     "line_code": "LN3",
+     "line_name": "Line 3",
+     "line_color": "Blue Line",
+     "primary_color_code": "#3b76c0"
+    }
+   ]
+  }
+ ],
+ "station_detail": {
+  "id": 20,
+  "station_code": "RCK",
+  "station_name": "RAJIV CHOWK",
+  "station_commercial_name": null,
+  "station_description": "Rajiv Chowk Metro Station is an underground station, situated underneath of ...",
+  "station_type": "Underground",
+  "interchange": true,
+  "latitude": 28.633,
+  "longitude": 77.2194,
+  "x_coords": 3816.0,
+  "y_coords": 2312.0,
+  "mobile": "7290013649",
+  "landline": "8448088763",
+  "station_status": [],
+  "metro_lines": [
+   {
+    "id": 2,
+    "name": "Line 2",
+    "line_color": "Yellow Line",
+    "line_code": "LN2",
+    "primary_color_code": "#f6d71a",
+    "secondary_color_code": "#fffdf0",
+    "class_primary": "yellow",
+    "class_secondary": null,
+    "start_station": "SAMAYPUR BADLI",
+    "end_station": "MILLENNIUM CITY CENTRE GURUGRAM",
+    "show_in_frontend": null,
+    "status": "Normal Service"
+   }
+  ],
+  "prev_next_stations": [
+   {
+    "Line 2": [
+     {
+      "line_id": 2,
+      "prev_station": {
+       "id": 26,
+       "station_name": "NEW DELHI (Yellow & Airport Line)",
+       "station_code": "NDI"
+      },
+      "next_station": {
+       "id": 59,
+       "station_name": "PATEL CHOWK",
+       "station_code": "PTCK"
+      },
+      "line_color": "Yellow Line",
+      "primary_color_code": "#f6d71a",
+      "secondary_color_code": "#fffdf0",
+      "class_primary": "yellow",
+      "class_secondary": null
+     }
+    ]
+   }
+  ],
+  "station_facility": [],
+  "gates": [
+   {
+    "gate_name": "Gate No. 8",
+    "gate_code": "GA8",
+    "location": "Radial Road-3, Panchkuian Road , A Block",
+    "gate_latitude": null,
+    "gate_longitude": null,
+    "divyang_friendly": true,
+    "status": "open"
+   }
+  ],
+  "lifts": [
+   {
+    "lift_type": "Escalator",
+    "name": "Escalator 70",
+    "description_location": "Concourse to Gate No. - 06",
+    "code": "EC70",
+    "from_gate_code": [],
+    "to_gate_code": [],
+    "from_platform_code": [],
+    "to_platform_code": [],
+    "available_outside_inside": "Outside",
+    "divyang_friendly": false,
+    "status": true,
+    "note": null,
+    "last_update": "5 years 62 days 12 hours 53 minutes ago"
+   }
+  ],
+  "platforms": [
+   {
+    "platform_name": "Platform No. 4",
+    "train_towards": {
+     "id": 243,
+     "station_name": "DWARKA SECTOR - 21",
+     "station_code": "DSTO"
+    },
+    "platform_code": "PL4",
+    "train_towards_second": null
+   }
+  ],
+  "stations_facilities": [],
+  "parkings": [],
+  "nearby_places": [],
+  "feeder": [],
+  "first_last_train": [],
+  "opening_time": "05:29:00",
+  "closing_time": "23:47:00"
+ },
+ "fare_route": {
+  "stations": 9,
+  "from": "AIIMS",
+  "to": "AKSHARDHAM",
+  "total_time": "0:38:26",
+  "weekday_fare": 43,
+  "weekend_fare": 32,
+  "route": [
+   {
+    "line": "Yellow Line",
+    "line_no": 2,
+    "path": [
+     {
+      "name": "AIIMS",
+      "status": ""
+     },
+     {
+      "name": "DILLI HAAT - INA",
+      "status": ""
+     }
+    ],
+    "path_time": "0:01:49",
+    "map-path": [
+     "AIIMS-INA"
+    ],
+    "station_interchange_time": 0,
+    "start": "AIIMS",
+    "end": "DILLI HAAT - INA"
+   }
+  ]
+ },
+ "first_last_train": {
+  "first_train": {
+   "endstation_from_first_train_estimated_time": "06:28:16",
+   "first_train_route_detail": [
+    {
+     "start_st": "AIIMS",
+     "start_time": "05:32:21",
+     "end_st": "INA",
+     "end_time": "05:34:32",
+     "interchange_time": "",
+     "start_station_name": "AIIMS",
+     "end_station_name": "DILLI HAAT - INA"
+    }
+   ]
+  },
+  "last_train": {
+   "endstation_from_last_train_estimated_time": "23:32:39",
+   "last_train_route_detail": [
+    {
+     "start_st": "AIIMS",
+     "start_time": "22:39:25",
+     "end_st": "INA",
+     "end_time": "22:41:11",
+     "interchange_time": 0,
+     "start_station_name": "AIIMS",
+     "end_station_name": "DILLI HAAT - INA"
+    }
+   ]
+  }
+ },
+ "booking": {
+  "network": "dmrc",
+  "label": "Delhi Metro",
+  "phone": "+919650855800",
+  "url": "https://wa.me/919650855800?text=Hi",
+  "note": "Opens WhatsApp with Hi ready to send. The bot asks for the stations again."
+ },
+ "planned_journey": {
+  "source": "dmrc",
+  "networks": [
+   "dmrc"
+  ],
+  "separate_tickets": false,
+  "fallback_reason": "Sarthi upstream returned error for path 'journey/AIIMS/ASDM/least-distance/2026-12-26T12:09' (status=403)",
+  "strategy": "least-distance",
+  "exclude_airport_line": false,
+  "origin": {
+   "name": "AIIMS",
+   "code": "AIIMS",
+   "slug": "aiims",
+   "legacy_code": "AIIMS",
+   "sarthi_code": "AIIMS",
+   "status": null
+  },
+  "destination": {
+   "name": "AKSHARDHAM",
+   "code": "ASDM",
+   "slug": "akshardham",
+   "legacy_code": "ASDM",
+   "sarthi_code": "ASDM",
+   "status": null
+  },
+  "station_count": 9,
+  "total_time": "0:38:26",
+  "total_distance_km": null,
+  "fare": {
+   "normal": 43.0,
+   "special": 32.0,
+   "applicable": null,
+   "smart_card": {
+    "amount": 34.4,
+    "off_peak": true,
+    "rule": "DMRC smart card: 20% off during off-peak hours, except Airport Express",
+    "derived": true
+   },
+   "classes": [],
+   "breakdown": []
+  },
+  "legs": [
+   {
+    "kind": "metro",
+    "network": "dmrc",
+    "source": "dmrc",
+    "walk_metres": null,
+    "note": null,
+    "line_name": "Yellow Line",
+    "line_number": 2,
+    "line_color": null,
+    "from_station": "AIIMS",
+    "from_station_code": null,
+    "to_station": "DILLI HAAT - INA",
+    "to_station_code": null,
+    "station_count": 2,
+    "stops": [
+     {
+      "name": "AIIMS",
+      "status": null
+     }
+    ],
+    "map_path": [
+     "AIIMS-INA"
+    ],
+    "duration": "0:01:49",
+    "distance_km": null,
+    "direction": null,
+    "platform_name": null,
+    "towards_station": null,
+    "start_time": null,
+    "end_time": null,
+    "interchange_minutes": 0.0
+   },
+   {
+    "kind": "metro",
+    "network": "dmrc",
+    "source": "dmrc",
+    "walk_metres": null,
+    "note": null,
+    "line_name": "Pink Line",
+    "line_number": 7,
+    "line_color": null,
+    "from_station": "DILLI HAAT - INA",
+    "from_station_code": null,
+    "to_station": "MAYUR VIHAR -I",
+    "to_station_code": null,
+    "station_count": 7,
+    "stops": [
+     {
+      "name": "DILLI HAAT - INA",
+      "status": null
+     }
+    ],
+    "map_path": [
+     "INA-SOEN"
+    ],
+    "duration": "0:18:42",
+    "distance_km": null,
+    "direction": null,
+    "platform_name": null,
+    "towards_station": null,
+    "start_time": null,
+    "end_time": null,
+    "interchange_minutes": 10.0
+   },
+   {
+    "kind": "metro",
+    "network": "dmrc",
+    "source": "dmrc",
+    "walk_metres": null,
+    "note": null,
+    "line_name": "Blue Line",
+    "line_number": 3,
+    "line_color": null,
+    "from_station": "MAYUR VIHAR -I",
+    "from_station_code": null,
+    "to_station": "AKSHARDHAM",
+    "to_station_code": null,
+    "station_count": 2,
+    "stops": [
+     {
+      "name": "MAYUR VIHAR -I",
+      "status": null
+     }
+    ],
+    "map_path": [
+     "MVP1-ASDM"
+    ],
+    "duration": "0:02:55",
+    "distance_km": null,
+    "direction": null,
+    "platform_name": null,
+    "towards_station": null,
+    "start_time": null,
+    "end_time": null,
+    "interchange_minutes": 5.0
+   }
+  ],
+  "interchanges": [
+   {
+    "station": "DILLI HAAT - INA",
+    "minutes": 10.0
+   },
+   {
+    "station": "MAYUR VIHAR -I",
+    "minutes": 5.0
+   }
+  ],
+  "metro_service": {
+   "first": "05:32:21",
+   "last": "22:39:25"
+  },
+  "service_available": null,
+  "ticket_available": null,
+  "bookings": [],
+  "booking_options": [
+   {
+    "network": "dmrc",
+    "label": "Delhi Metro",
+    "phone": "+919650855800",
+    "url": "https://wa.me/919650855800?text=Hi",
+    "note": "Opens WhatsApp with Hi ready to send. The bot asks for the stations again."
+   }
+  ]
+ },
+ "export_manifest": {
+  "version": "1-81c375eee6699d69",
+  "generated_at": "2026-11-24T11:36:27.350740Z",
+  "sha256": "81c375eee6699d698bad0372ed7ea83e4cfbb20e003f775d491509103e8a6788",
+  "size_bytes": 1773176,
+  "sections": {
+   "fares": {
+    "count": 3,
+    "sha256": "4f7423b61676bc0c1c82ccc49b3c9a3f6e1d776bb83f6ae0a1aaacab61ed2ec7"
+   },
+   "lines": {
+    "count": 17,
+    "sha256": "49930aba992410ca5c67f6c6d832958f31c064d7f57a0939470952f95c98ef2a"
+   },
+   "stations": {
+    "count": 298,
+    "sha256": "230e314765b73a238d74681c3434f573a8ba91e1c4bf6cce06c74218b0a38865"
+   }
+  },
+  "router_agreement": 0.565
+ },
+ "next_trains": {
+  "data": {
+   "trains": [
+    {
+     "trainId": "11133205",
+     "source": {
+      "code": "A17",
+      "id": 20,
+      "name": "Begumpul",
+      "state": "Uttar Pradesh, India"
+     },
+     "destination": {
+      "code": "Z00",
+      "id": 12,
+      "name": "Sarai Kale Khan",
+      "state": "Delhi, India"
+     },
+     "platformNo": 2,
+     "expectedArrivalTime": {
+      "value": "2026-12-26T12:14:30",
+      "zone": "IST"
+     },
+     "arrivesIn": {
+      "value": "1",
+      "unit": "min"
+     }
+    }
+   ],
+   "currentDateTime": {
+    "value": "2026-12-26T12:13:06",
+    "zone": "IST"
+   },
+   "noOfTrains": 6,
+   "duration": {
+    "value": "30",
+    "unit": "min"
+   }
+  },
+  "stale": false,
+  "fetched_at": "2026-12-26T06:43:06.890578Z"
+ },
+ "error_404": {
+  "detail": "Unknown NMRC station 'ZZZZ'",
+  "upstream_status_code": null
+ }
+}

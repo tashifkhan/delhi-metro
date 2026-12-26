@@ -43,6 +43,13 @@ const FORWARDED_REQUEST_HEADERS = [
  */
 const DOCS_PATHS = new Set(['playground', 'docs', 'redoc', 'openapi.json']);
 
+/**
+ * The two docs pages people and crawlers land on. Cloudflare does not cache
+ * HTML unless asked, so every visit waited about a second for the backend. The
+ * backend says how long a copy may live, in `CDN-Cache-Control`.
+ */
+const CACHED_DOCS_PATHS = new Set(['/', '/playground']);
+
 function isRootPassthrough(pathname: string): boolean {
   return pathname === '/openapi.json' || pathname === '/ph' || pathname.startsWith('/ph/');
 }
@@ -141,7 +148,10 @@ export default {
     if (path !== null) {
       let upstream: Response;
       try {
-        upstream = await fetch(buildUpstreamRequest(request, path, env.API_ORIGIN));
+        upstream = await fetch(
+          buildUpstreamRequest(request, path, env.API_ORIGIN),
+          CACHED_DOCS_PATHS.has(path) ? { cf: { cacheEverything: true } } : undefined,
+        );
       } catch {
         // A dead upstream should read as a gateway failure, not a Worker crash,
         // so the app's error states can render the way they do on native.
