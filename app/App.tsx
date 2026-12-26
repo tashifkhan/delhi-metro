@@ -18,6 +18,7 @@ import type { RootTabParamList } from './src/navigation/types';
 import { RootTabs } from './src/navigation/RootTabs';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { navigationLinking } from './src/navigation/linking';
+import { documentTitle } from './src/seo/documentTitle';
 import { MetroNetworkProvider, useMetroNetwork } from './src/network';
 import { notifyScreenSettled, setCanGoBack } from './modules/predictive-back';
 
@@ -73,6 +74,7 @@ function AppInner() {
           ref={navigationRef}
           theme={navTheme}
           linking={navigationLinking}
+          documentTitle={documentTitle}
           onReady={syncPredictiveBack}
           onStateChange={syncPredictiveBack}
         >

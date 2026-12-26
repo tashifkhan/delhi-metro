@@ -2,8 +2,7 @@
 <html lang="%LANG_ISO_CODE%">
   <head>
     <meta charset="utf-8" />
-    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>%WEB_TITLE%</title>
 
@@ -136,11 +135,11 @@
       })();
     </script>
 
-    <!-- Use static rendering with Expo Router to support running without JavaScript. -->
-    <noscript>
-      You need to enable JavaScript to run this app.
-    </noscript>
-    <!-- The root element for your Expo app. -->
+    <noscript><p style="margin: 0; padding: 12px 20px; font: 14px system-ui, sans-serif">Trip planning and live details need JavaScript.</p></noscript>
+    <!--
+      The app mounts here. In production the Worker puts the page's text inside
+      first (`worker/site.ts`), and React replaces it on its first render.
+    -->
     <div id="root"></div>
   </body>
 </html>

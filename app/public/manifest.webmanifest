@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Delhi NCR Metro",
   "short_name": "NCR Metro",
-  "description": "Journey planner, fares, timings, and network maps for Delhi Metro and Noida Metro.",
+  "description": "Routes, fares, train times and maps for Delhi Metro, Noida Metro, Namo Bharat and Meerut Metro.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "/",

@@ -1,0 +1,7 @@
+# /api/ stays open on purpose. The app's pages load their data from it, so a
+# crawler that cannot fetch it sees an error instead of the page. API responses
+# keep themselves out of search with an X-Robots-Tag header.
+User-agent: *
+Disallow: /ph/
+
+Sitemap: https://ncr-metro.tashif.codes/sitemap.xml
