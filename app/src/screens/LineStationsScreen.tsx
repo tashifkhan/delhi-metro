@@ -5,7 +5,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Text, useTheme } from 'react-native-paper';
-import { useMetroLinesQuery, useStationSearchQuery, useStationsByLineQuery } from '../hooks';
+import { useMetroLinesQuery, useStationsQuery } from '../hooks';
+import { useStationsByLineQuery } from '../hooks/useNetworkQueries';
 import { LoadingState } from '../components/LoadingState';
 import { OfflineNote } from '../components/OfflineNote';
 import { ErrorState } from '../components/ErrorState';
@@ -166,7 +167,7 @@ export function LineStationsScreen() {
   const { lineCode } = route.params;
   const { data, isLoading, isError, isOfflineCopy, refetch } = useStationsByLineQuery(lineCode);
   const { data: lines } = useMetroLinesQuery();
-  const { data: allStations } = useStationSearchQuery('');
+  const { data: allStations } = useStationsQuery();
 
   const line = useMemo(
     () => (lines ?? []).find((item) => item.line_code === lineCode),

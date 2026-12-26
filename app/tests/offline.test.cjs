@@ -18,8 +18,10 @@ function transpile(path) {
  */
 function loadCache({ pack = null } = {}) {
   const storage = new Map();
+  const listeners = [];
   const sandbox = {
     window: {
+      addEventListener: (type, listener) => type === 'storage' && listeners.push(listener),
       localStorage: {
         getItem: (key) => storage.get(key) ?? null,
         setItem: (key, value) => storage.set(key, value),
@@ -53,6 +55,12 @@ function loadCache({ pack = null } = {}) {
     cache: evaluate('src/storage/catalogCache.ts').catalogCache,
     // The store reads `window` from this sandbox, not from the test.
     window: sandbox.window,
+    /** Another tab storing a value, which this one hears about. */
+    otherTab(key, value) {
+      if (key === null) storage.clear();
+      else storage.set(key, JSON.stringify(value));
+      listeners.forEach((listener) => listener({ key }));
+    },
   };
 }
 
@@ -117,9 +125,10 @@ test('each network keeps its own copy', async () => {
   same(delhi.data, ['delhi']);
 });
 
-test('a failed refresh keeps the live copy instead of marking it offline', async () => {
+test('a failed refresh keeps the answer on screen and marks it as a saved copy', async () => {
   const { cache } = loadCache();
-  const live = await cache.lines('dmrc', async () => ['delhi']);
+  const older = await cache.lines('dmrc', async () => ['stored before']);
+  const live = { data: ['delhi'], savedAt: older.savedAt + 123, fromCache: false };
 
   const again = await cache.lines(
     'dmrc',
@@ -128,8 +137,61 @@ test('a failed refresh keeps the live copy instead of marking it offline', async
     },
     live,
   );
-  assert.equal(again.fromCache, false);
   same(again.data, ['delhi']);
+  assert.equal(again.fromCache, true);
+  assert.equal(again.savedAt, live.savedAt, 'the time it was fetched, not the time the refresh failed');
+});
+
+const down = async () => {
+  throw new Error('offline');
+};
+
+test('the newest answer survives repeated failed refreshes when it could not be stored', async () => {
+  const { cache } = loadCache();
+  const older = await cache.lines('dmrc', async () => ['older, stored']);
+  const newest = { data: ['newest'], savedAt: older.savedAt + 1000, fromCache: false };
+
+  const first = await cache.lines('dmrc', down, newest);
+  const second = await cache.lines('dmrc', down, first);
+  for (const copy of [first, second]) {
+    same(copy, { data: ['newest'], savedAt: newest.savedAt, fromCache: true });
+  }
+
+  const back = await cache.lines('dmrc', async () => ['live again'], second);
+  assert.equal(back.fromCache, false);
+  same((await cache.lines('dmrc', down, back)).data, ['live again']);
+});
+
+test('a newer copy stored by another tab is used after a failed refresh', async () => {
+  const { cache, otherTab } = loadCache();
+  const mine = await cache.lines('dmrc', async () => ['from this tab']);
+  same((await cache.lines('dmrc', down)).data, ['from this tab']);
+
+  otherTab('dmrc:offline:lines:dmrc', { payload: ['from the other tab'], savedAt: mine.savedAt + 1000 });
+  same(await cache.lines('dmrc', down, mine), {
+    data: ['from the other tab'],
+    savedAt: mine.savedAt + 1000,
+    fromCache: true,
+  });
+
+  otherTab('dmrc:appSettings', {});
+  same((await cache.lines('dmrc', down)).data, ['from the other tab']);
+  otherTab(null);
+  await assert.rejects(cache.lines('dmrc', down), /offline/);
+});
+
+test('a stored answer replaces an older one on screen', async () => {
+  const { cache } = loadCache();
+  const stored = await cache.lines('dmrc', async () => ['stored']);
+  const shown = { data: ['older'], savedAt: stored.savedAt - 1000, fromCache: true };
+  same((await cache.lines('dmrc', down, shown)).data, ['stored']);
+});
+
+test('an older offline pack never replaces an answer the app already had', async () => {
+  const { cache } = loadCache({ pack: { lines: () => ['from the pack'] } });
+  const shown = { data: ['had'], savedAt: 1000, fromCache: true };
+  same((await cache.lines('dmrc', down, shown)).data, ['had']);
+  same((await cache.lines('dmrc', down)).data, ['from the pack']);
 });
 
 test('the stored station catalog drops the facility lists', () => {

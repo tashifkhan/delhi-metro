@@ -9,7 +9,7 @@ import {
   usePopularRoutesQuery,
   useStationPicker,
   useMetroLinesQuery,
-  useStationSearchQuery,
+  useStationsQuery,
 } from '../hooks';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import { useSidebarWidth } from '../hooks/useSidebarWidth';
@@ -17,15 +17,17 @@ import { StationPicker } from '../components/StationPicker';
 import { SectionHeader } from '../components/SectionHeader';
 import { Touchable } from '../components/Touchable';
 import { Card } from '../components/Card';
+import { OfflineNote } from '../components/OfflineNote';
 import { JourneyFields } from '../components/JourneyFields';
 import { GetTheApp } from '../components/web/GetTheApp';
+import { NETWORK_NAMES, OPERATORS } from '../network';
 import { useSaved } from '../saved/SavedContext';
 import { PlaceIcon } from '../saved/PlaceIcon';
 import { useAppTheme } from '../theme/ThemeContext';
 import type { HomeStackParamList, RootTabParamList } from '../navigation/types';
 import { spacing, radius, emphasis } from '../theme';
 import { stationName } from '../utils/format';
-import { isLineNormal } from '../utils/lineStatus';
+import { serviceNow } from '../utils/lineStatus';
 
 type Nav = NativeStackNavigationProp<HomeStackParamList, 'Home'>;
 
@@ -45,7 +47,8 @@ const SAVED_TRIPS_ON_HOME = 3;
  * Kept deliberately short. Under the planner sit only things that start a
  * trip in one tap: saved places, saved trips and the trips planned most. Line
  * status and alerts live in their own tabs; the only thing that comes back here
- * is a one-line banner when a line is disrupted.
+ * is a one-line banner when a line is disrupted, or a note when its status can't
+ * be checked.
  */
 export function HomeScreen() {
   const navigation = useNavigation<Nav>();
@@ -59,15 +62,12 @@ export function HomeScreen() {
   const popularRoutes = usePopularRoutesQuery(5);
   const linesQuery = useMetroLinesQuery();
   const saved = useSaved();
-  const { data: allStations } = useStationSearchQuery('');
+  const { data: allStations } = useStationsQuery();
   const [departureOffsetMinutes, setDepartureOffsetMinutes] = useState(0);
   const tabs = navigation.getParent<NavigationProp<RootTabParamList>>();
 
-  const disrupted = useMemo(
-    () =>
-      (linesQuery.data ?? []).filter((l) => l.show_in_frontend !== false && !isLineNormal(l.status)),
-    [linesQuery.data],
-  );
+  const service = serviceNow(linesQuery, OPERATORS, NETWORK_NAMES);
+  const { disrupted } = service;
 
   // "Route from here" on a station, or a saved place, lands here with From
   // filled. A place also opens the To picker, since To is the only thing left.
@@ -399,6 +399,7 @@ export function HomeScreen() {
       </View>
 
       {disruptionBanner}
+      {service.gap && !service.checking ? <OfflineNote message={service.gap} /> : null}
       {planner}
       {places}
       {savedTrips}

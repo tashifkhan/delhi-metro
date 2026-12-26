@@ -9,7 +9,7 @@ export const queryKeys = {
     [network, 'notifications', 'detail', pageSlug] as const,
   /** Both operators' catalogs merged; independent of the selected network. */
   stationsUnified: () => ['stations-unified'] as const,
-  stationsCache: (network: MetroNetwork) => [network, 'stations-cache'] as const,
+  stationsCache: () => ['stations-cache'] as const,
   firstLastTrain: (
     scope: JourneyScope,
     fromStationCode: string,

@@ -9,19 +9,13 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { NETWORK_NAMES } from '../network';
 import { spacing, shape, emphasis, tabular } from '../theme';
 import { stationName } from '../utils/format';
-import type { MetroNetwork, StationLineBadge } from '../types';
+import type { MetroNetwork, StationLineBadge, StationSearchResult } from '../types';
 import { useAdaptedStyles } from '../theme/useAdaptedStyles';
 
-interface StationLike {
-  station_name: string;
-  station_code: string;
-  interchange?: boolean;
-  metro_lines?: StationLineBadge[];
-}
-
 interface Props {
-  station: StationLike;
-  onPress?: () => void;
+  station: StationSearchResult;
+  /** Gets the station, so one handler serves a whole list and unchanged rows don't render again. */
+  onPress: (station: StationSearchResult) => void;
   showChevron?: boolean;
   selected?: boolean;
   /**
@@ -87,7 +81,7 @@ export const StationCard = memo(function StationCard({
         radius={first || last ? OUTER : INNER}
         haptic={showChevron ? 'navigate' : 'select'}
         accessibilityState={{ selected }}
-        onPress={onPress}
+        onPress={() => onPress(station)}
         accessibilityLabel={`${name}, code ${station.station_code}${
           network ? `, ${NETWORK_NAMES[network]}` : ''
         }${isInterchange ? ', interchange station' : ''}`}
@@ -144,7 +138,7 @@ export const StationCard = memo(function StationCard({
           </View>
           {selected ? (
             <Ionicons name="checkmark" size={20} color={theme.colors.onSecondaryContainer} />
-          ) : showChevron && onPress ? (
+          ) : showChevron ? (
             <Ionicons name="chevron-forward" size={18} color={theme.colors.onSurfaceVariant} />
           ) : null}
         </View>
