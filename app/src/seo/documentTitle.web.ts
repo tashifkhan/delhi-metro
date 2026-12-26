@@ -1,10 +1,27 @@
 import type { DocumentTitleOptions } from '@react-navigation/native';
 
 import network from '../data/networkMap.json';
+import { navigationLinking } from '../navigation/linking';
 import { stationName } from '../utils/format';
 import { pageMeta, SITE_URL, type PageParams } from './pageMeta';
 
 const stations = new Map(network.stations.map((station) => [station.code, station]));
+
+const tabs = (navigationLinking.config?.screens ?? {}) as Record<string, { screens?: Record<string, unknown> }>;
+
+type Shown = { name: string; params?: object };
+
+/**
+ * React Navigation reports the tab itself the first time one opens, because
+ * the stack inside has not mounted yet. That is the screen it was asked for,
+ * or the one at the tab's own path.
+ */
+function screenOf(route: Shown): Shown {
+  const screens = tabs[route.name]?.screens;
+  if (!screens) return route;
+  const { screen, params } = (route.params ?? {}) as { screen?: string; params?: object };
+  return { name: screen ?? Object.keys(screens).find((name) => screens[name] === '') ?? route.name, params };
+}
 
 let shown: string | null | undefined;
 
@@ -34,9 +51,10 @@ function setCanonical(path: string | null) {
  * operators, and the map this falls back on spells a few differently.
  */
 export const documentTitle: DocumentTitleOptions | undefined = {
-  formatter: (_options, route) => {
-    if (!route) return document.title;
+  formatter: (_options, current) => {
+    if (!current) return document.title;
 
+    const route = screenOf(current);
     const params = (route.params ?? {}) as PageParams & Record<string, string | undefined>;
     const given: Record<string, string | undefined> = {
       [params.stationCode ?? '']: params.stationName,

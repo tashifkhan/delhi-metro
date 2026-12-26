@@ -15,7 +15,33 @@ function evaluate(entry, { outputFiles }) {
 /** Bundle a TypeScript entry point and load it, following its imports. */
 const load = (entry) => evaluate(entry, esbuild.buildSync({ ...BUILD, entryPoints: [entry] }));
 
-const { currentAddress, pageAt, headTags, rootHtml, sitemap, ROUTES, HAS_CONTENT } = load('worker/site.ts');
+const { currentAddress, pageAt, headTags, rootHtml, sitemap, HAS_CONTENT } = load('worker/site.ts');
+const { navigationLinking, defaultParser, findFocusedRoute } = evaluate(
+  'linking',
+  esbuild.buildSync({
+    ...BUILD,
+    stdin: {
+      contents: `export { getStateFromPath as defaultParser, findFocusedRoute } from '@react-navigation/core';
+        export { navigationLinking } from './src/navigation/linking';`,
+      resolveDir: process.cwd(),
+    },
+  }),
+);
+
+/** The screen and params the app opens for an address, or null when it has none for it. */
+function opens(address) {
+  const state = (navigationLinking.getStateFromPath ?? defaultParser)(address, navigationLinking.config);
+  return state ? findFocusedRoute(state) : null;
+}
+
+/** Every screen in the linking config with the segments of its path. */
+function routes(screens = navigationLinking.config.screens, parent = []) {
+  return Object.entries(screens).flatMap(([screen, config]) => {
+    const parts = [...parent, ...(config.path ?? (typeof config === 'string' ? config : '')).split('/').filter(Boolean)];
+    return config.screens ? routes(config.screens, parts) : [{ screen, parts }];
+  });
+}
+const ROUTES = routes();
 const catalog = JSON.parse(fs.readFileSync('worker/catalog.json', 'utf8'));
 const network = JSON.parse(fs.readFileSync('src/data/networkMap.json', 'utf8'));
 const ORIGIN = 'https://ncr-metro.tashif.codes';
@@ -114,28 +140,59 @@ test('codes in lower case open the same page, with the upper-case address as can
 });
 
 test('the app reads lower-case codes as upper case under every tab', () => {
-  const { getStateFromPath, navigationLinking } = evaluate(
-    'linking',
-    esbuild.buildSync({
-      ...BUILD,
-      stdin: {
-        contents: `export { getStateFromPath } from '@react-navigation/core'; export { navigationLinking } from './src/navigation/linking';`,
-        resolveDir: process.cwd(),
-      },
-    }),
-  );
   const values = { stationCode: 'rck', lineCode: 'ln2', fromCode: 'aiims', toCode: 'nm01' };
   const withCodes = ROUTES.filter(({ parts }) => parts.some((part) => part.startsWith(':')));
   assert.equal(withCodes.length, 7);
   for (const { screen, parts } of withCodes) {
     const path = parts.map((part) => values[part.slice(1)] ?? part).join('/');
-    let route = getStateFromPath(path, navigationLinking.config).routes.at(-1);
-    while (route.state) route = route.state.routes.at(-1);
+    const route = opens(path);
     assert.equal(route.name, screen, path);
     for (const name of parts.filter((part) => part.startsWith(':')).map((part) => part.slice(1))) {
       assert.equal(route.params[name], values[name].toUpperCase(), `${name} in /${path}`);
     }
   }
+});
+
+test('a code in the path beats one in the query', () => {
+  for (const [address, params] of [
+    ['/station/RCK?stationCode=ndi', { stationCode: 'RCK' }],
+    ['/station/RCK?station%43ode=ndi&stationName=Rajiv+Chowk', { stationCode: 'RCK', stationName: 'Rajiv Chowk' }],
+    ['/map/station/rck?stationCode=a&stationCode=b', { stationCode: 'RCK' }],
+    ['/lines/LN2?lineCode=ln3', { lineCode: 'LN2' }],
+    ['/journey/AIIMS/RCK?fromCode=ndi&toCode=ndi&strategy=least-distance', { fromCode: 'AIIMS', toCode: 'RCK', strategy: 'least-distance' }],
+    ['/lines?q=rajiv', { q: 'rajiv' }],
+    ['/map', undefined],
+  ]) {
+    assert.deepEqual(opens(address).params && { ...opens(address).params }, params, address);
+  }
+});
+
+test('the Worker serves a page exactly where the app has a screen', () => {
+  const addresses = ['/', '/map', '/saved/', '/station/RCK', '/station/rck', '/station/%52CK', '//station/RCK//', '/lines/station'];
+  addresses.push('/%73tation/RCK', '/lin%65s', '/STATION/RCK', '/nope', '/%ZZ', '/settings/%ZZ', '/station/A%2FB');
+  addresses.push('/station/%ZZ', '/lines/%', '/map/station/%E0%A4%A', '/journey/AIIMS/%ZZ');
+  for (const address of addresses) {
+    let route = null;
+    try {
+      route = opens(address);
+    } catch {
+      // A malformed escape. The app throws on it and draws nothing.
+    }
+    const page = pageAt(address);
+    assert.equal(page.app, route !== null, `${address}: the app opens ${route?.name ?? 'nothing'}`);
+    if (route === null) assert.equal(page.status, 404, address);
+    else if (route.name === 'StationDetail' && page.status === 200) {
+      assert.equal(page.canonical, `${ORIGIN}/station/${route.params.stationCode}`, address);
+    }
+  }
+});
+
+test('a redirect always stays on this site and settles', () => {
+  for (const address of ['/station/sky', '/station/sky/', '/station/sky//', '//station/sky', '///station//sky//']) {
+    assert.equal(currentAddress(address), '/station/SKRP', address);
+    assert.equal(currentAddress(currentAddress(address)), null);
+  }
+  assert.equal(currentAddress('//lines/station/jrmj'), '/lines/station/JRMR');
 });
 
 test('a link with an old station code moves to the current one', () => {
@@ -188,6 +245,23 @@ test('a station page states the facts in the catalogue', () => {
   assert.ok(page.body.includes('href="/station/PTCK"'));
 });
 
+test('interchanges follow the same rule as the app', () => {
+  const changes = (line) =>
+    pageAt(`/lines/${line}`).body.split('<li>').slice(1).filter((row) => /<span>(Change for|Interchange)/.test(row)).map((row) => row.match(/station\/([^"]+)/)[1]);
+
+  // Local and express trains share this track, but only these stops allow a change.
+  const ncrtc = ['A10', 'A13', 'A17', 'A21'];
+  assert.deepEqual(changes('RRTS'), ncrtc);
+  assert.deepEqual(changes('MRTS'), ncrtc);
+  assert.match(pageAt('/lines/MRTS').description, /with 4 interchanges/);
+  assert.match(text(pageAt('/station/A17').body), /Begumpul is an interchange on the Namo Bharat and Meerut Metro\./);
+  assert.match(text(pageAt('/station/A11').body), /Partapur is a station on/);
+
+  // The Green Line meets itself here, so there is no other line to name.
+  assert.ok(changes('LN5').includes('APMN'));
+  assert.match(text(pageAt('/station/APMN').body), /Ashok Park Main is an elevated interchange on/);
+});
+
 test('a line page lists every stop in order', () => {
   const { stations } = catalog.lines.find((line) => line.code === 'LN2');
   const links = [...pageAt('/lines/LN2').body.matchAll(/href="\/station\/([^"]+)"/g)].map(([, code]) => code);
@@ -237,6 +311,12 @@ test('the text before the app follows a pinned theme and stays out of the instal
   assert.match(tags, /@media \(display-mode:standalone\)\{#prerender\{display:none\}\}/);
 });
 
+test('a page the app does not start on keeps its text in the installed app too', () => {
+  assert.equal(pageAt('/nope').app, false);
+  assert.doesNotMatch(headTags(pageAt('/nope')), /display-mode/);
+  assert.match(headTags(pageAt('/station/ZZZZ')), /display-mode/);
+});
+
 function loadDocumentTitle({ canonical, title }) {
   let link = canonical === null ? null : { href: canonical, remove: () => (link = null) };
   global.document = {
@@ -280,6 +360,24 @@ test('the app keeps the title the Worker sent, then names each page it moves to'
   assert.equal(canonical(), null);
   show('MetroMap');
   assert.equal(canonical(), `${ORIGIN}/map`);
+});
+
+test('a tab opened for the first time is titled as the screen it opens on', () => {
+  // Its stack has not mounted yet, so React Navigation reports the tab itself.
+  const { canonical, show } = loadDocumentTitle(pageAt('/about'));
+  show('About');
+  for (const [tab, params, path] of [
+    ['SavedTab', undefined, '/saved'],
+    ['NetworkTab', undefined, '/lines'],
+    ['AlertsTab', undefined, '/notifications'],
+    ['MapTab', undefined, '/map'],
+    ['HomeTab', undefined, '/'],
+    ['HomeTab', { screen: 'Settings', initial: false }, '/settings'],
+    ['NetworkTab', { screen: 'StationDetail', params: { stationCode: 'RCK', stationName: 'RAJIV CHOWK' } }, '/station/RCK'],
+  ]) {
+    assert.equal(show(tab, params), pageAt(path).title, tab);
+    assert.equal(canonical(), ORIGIN + path);
+  }
 });
 
 test('the app titles the first page itself when the Worker did not', () => {
