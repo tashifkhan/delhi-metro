@@ -29,5 +29,3 @@ export function onColor(background: string): string {
 export function tint(color: string, alpha = 0.16): string {
   return rgba(color, alpha);
 }
-
-export { luminance };

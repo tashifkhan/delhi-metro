@@ -45,8 +45,6 @@ function isPlannedJourney(value: unknown): value is PlannedJourney {
 }
 
 export const popularRoutesRepository = {
-  buildRouteKey,
-
   async savePlannedJourney(
     fromStationCode: string,
     toStationCode: string,

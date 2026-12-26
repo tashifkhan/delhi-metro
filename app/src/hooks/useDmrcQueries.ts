@@ -462,25 +462,6 @@ export function useStationSearchQuery(query: string) {
   };
 }
 
-export function useFareRouteQuery(
-  fromStationCode: string,
-  toStationCode: string,
-  strategy: RouteStrategy,
-) {
-  const { dmrcService } = useDI();
-  const { network } = useMetroNetwork();
-  return useQuery({
-    queryKey: queryKeys.fareRoute(network, fromStationCode, toStationCode, strategy),
-    queryFn: () =>
-      dmrcService.getFareRoute({
-        fromStationCode,
-        toStationCode,
-        strategy,
-      }),
-    enabled: fromStationCode.length > 1 && toStationCode.length > 1,
-  });
-}
-
 export function useFirstLastTrainQuery(
   fromStationCode: string,
   toStationCode: string,
@@ -495,45 +476,6 @@ export function useFirstLastTrainQuery(
         fromStationCode,
         toStationCode,
         strategy,
-      }),
-    enabled: fromStationCode.length > 1 && toStationCode.length > 1,
-  });
-}
-
-/** The operator's ticket booking option, independent of the station pair. */
-export function useBookingQuery(network: MetroNetwork, enabled = true) {
-  const { dmrcService } = useDI();
-  return useQuery({
-    queryKey: queryKeys.booking(network),
-    queryFn: () => dmrcService.getBooking(network),
-    enabled,
-    staleTime: 24 * 60 * 60 * 1000,
-  });
-}
-
-export function useJourneyPlanQuery(
-  fromStationCode: string,
-  toStationCode: string,
-  strategy: RouteStrategy,
-  journeyTime?: string,
-) {
-  const { dmrcService } = useDI();
-  const { scope, hint } = useJourneyNetworks(fromStationCode, toStationCode);
-  return useQuery({
-    queryKey: queryKeys.journeyPlan(
-      scope,
-      fromStationCode,
-      toStationCode,
-      strategy,
-      journeyTime,
-    ),
-    queryFn: () =>
-      dmrcService.planJourney({
-        fromStationCode,
-        toStationCode,
-        strategy,
-        journeyTime,
-        network: hint,
       }),
     enabled: fromStationCode.length > 1 && toStationCode.length > 1,
   });
