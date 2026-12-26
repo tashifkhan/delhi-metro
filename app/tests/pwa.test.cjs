@@ -452,3 +452,16 @@ test('a page that cannot start is still shown when there is nothing better', asy
   const worker = workerOver({ 'ncr-metro-v1': { '/': page('new') } }, {});
   assert.equal(await worker.open('/map'), page('new'));
 });
+
+test('a deploy whose font arrives last still reaches the stored shell', async () => {
+  const FONT = '/assets/fonts/Ionicons.new.ttf';
+  const shell = page('new').replace('<div', `<link rel="later" href="${FONT}"><div`);
+  const online = { '/': shell, [BUNDLE('new')]: 'new bundle', [FONT]: 'font bytes' };
+  const worker = workerOver(RELEASED, online);
+  await worker.open('/');
+  await worker.loadScript(BUNDLE('new'));
+  assert.ok(!worker.stored().includes(FONT));
+  await worker.loadScript(FONT);
+  worker.goOffline();
+  assert.equal(await worker.open('/map'), shell);
+});

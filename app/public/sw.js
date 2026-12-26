@@ -168,12 +168,9 @@ self.addEventListener('fetch', (event) => {
   // live. These go straight to the network.
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
 
-  if (isImmutable(url)) {
+  // Any of these can be the last file a new shell was waiting for.
+  if (isImmutable(url) || isStaticAsset(url)) {
     event.respondWith(cacheFirst(event, refreshShell));
-    return;
-  }
-  if (isStaticAsset(url)) {
-    event.respondWith(cacheFirst(event));
     return;
   }
 
