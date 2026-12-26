@@ -43,15 +43,17 @@ A browser will not offer an install without a worker that handles fetches. This
 one caches by what a response is worth offline.
 
 - `/_expo/static/*`, `/assets/*` and `/icons/*` come from the cache first. They
-  are content-hashed, so a hit is always the right file.
+  are content-hashed, so a hit is the right file once its type checks out. A
+  missing file used to be answered with the front page and a 200, and old caches
+  may hold that as a script. The worker drops such an entry and fetches again.
 - Navigations go to the network and are not stored. Offline, the stored copy of
   `/` answers all of them, since every client-side route runs the same app. A
   small script in that copy drops the front page's text when the address is
   another page.
-- That copy is refreshed on install and after each page load, and only once the
-  bundle it loads is stored. If the signal drops halfway through a new version,
-  the previous one keeps working. Only an install downloads a bundle for this.
-  Otherwise the page's own download is used.
+- That copy is refreshed on install and after each page load, and only once every
+  script and font it names is stored. If the signal drops halfway through a new
+  version, the previous one keeps working. Only an install downloads files for
+  this. Otherwise the page's own downloads are used.
 - `/api/*` is never cached and never intercepted. The app keeps its own copy
   of the catalogs and the journeys it already planned, and says on screen
   when it is showing that copy. A cached response here would arrive with a

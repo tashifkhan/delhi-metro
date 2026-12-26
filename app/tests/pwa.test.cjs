@@ -160,7 +160,7 @@ function loadWorker() {
       clients: { claim: async () => {} },
     },
     caches,
-    fetch: async () => ({ ok: true, clone: () => ({ text: async () => '' }), from: 'network' }),
+    fetch: async () => ({ ok: true, headers: new Headers(), clone: () => ({ text: async () => '' }), from: 'network' }),
     URL,
     Request: class {
       constructor(url) {
@@ -216,7 +216,7 @@ test('non-GET requests and other origins are left alone', () => {
 test('hashed bundles come from the cache, navigations from the network', async () => {
   const worker = loadWorker();
   const bundle = `${worker.origin}/_expo/static/js/web/index-abc123.js`;
-  worker.stored.set(bundle, { from: 'cache' });
+  worker.stored.set(bundle, { from: 'cache', ok: true, headers: new Headers({ 'content-type': 'text/javascript' }) });
 
   const asset = await worker.handle({ method: 'GET', mode: 'no-cors', url: bundle });
   assert.equal(asset.from, 'cache');
@@ -282,7 +282,13 @@ function workerOver(released, online) {
   const origin = 'https://ncr-metro.tashif.codes';
   const stores = new Map(Object.entries(released).map(([name, files]) => [name, new Map(Object.entries(files))]));
   const pathOf = (request) => new URL(request.url ?? request, origin).pathname;
-  const reply = (body) => ({ ok: true, body, text: async () => body, clone: () => reply(body) });
+  const reply = (body) => ({
+    ok: true,
+    body,
+    headers: new Headers({ 'content-type': body.startsWith('<') ? 'text/html' : 'text/javascript; charset=utf-8' }),
+    text: async () => body,
+    clone: () => reply(body),
+  });
   const fetched = [];
   const fetch = async (request) => {
     fetched.push(pathOf(request));
@@ -297,6 +303,7 @@ function workerOver(released, online) {
       match: async (request) => (files.has(pathOf(request)) ? reply(files.get(pathOf(request))) : undefined),
       put: async (request, response) => void files.set(pathOf(request), await response.text()),
       add: async (request) => void files.set(pathOf(request), await (await fetch(request)).text()),
+      delete: async (request) => files.delete(pathOf(request)),
     };
   };
   const caches = {
@@ -358,7 +365,10 @@ function workerOver(released, online) {
     stored: () => [...stores.values()].flatMap((files) => [...files.keys()]).sort(),
     goOffline: () => Object.keys(online).forEach((path) => delete online[path]),
     /** Whether the page would start, or load to nothing because its script is missing. */
-    starts: async (page) => Boolean(await caches.match(page.match(/src="([^"]+)"/)[1])),
+    starts: async (page) => {
+      const bundle = await caches.match(page.match(/src="([^"]+)"/)[1]);
+      return Boolean(bundle) && !bundle.body.startsWith('<');
+    },
   };
 }
 
@@ -415,6 +425,51 @@ test('a deploy that leaves sw.js alone still reaches the stored shell, with one 
   assert.equal(worker.downloads(BUNDLE('new')), 1);
   worker.goOffline();
   assert.equal(await worker.open('/'), page('new'));
+});
+
+test('a page stored in place of a bundle is replaced, not trusted', async () => {
+  // Until now a missing file was answered with the front page and a 200, and
+  // the released worker kept that as the script.
+  const poisoned = () => ({ 'ncr-metro-v1': { '/': page('new'), [BUNDLE('new')]: page('new') } });
+  const online = () => ({ '/': page('new'), [BUNDLE('new')]: 'new bundle' });
+
+  const updated = workerOver(poisoned(), online());
+  await updated.install();
+  updated.goOffline();
+  assert.ok(await updated.starts(await updated.open('/')), 'installing left HTML where the bundle should be');
+
+  const visited = workerOver(poisoned(), online());
+  await visited.open('/');
+  assert.equal(await visited.loadScript(BUNDLE('new')), 'new bundle');
+  visited.goOffline();
+  assert.ok(await visited.starts(await visited.open('/')));
+});
+
+test('HTML that arrives in place of a bundle is not stored, and neither is the shell that needs it', async () => {
+  const worker = workerOver(RELEASED, { '/': page('new'), [BUNDLE('new')]: page('new') });
+  await worker.install();
+  await worker.open('/');
+  await worker.loadScript(BUNDLE('new'));
+  assert.deepEqual(worker.stored(), ['/', BUNDLE('old')]);
+  worker.goOffline();
+  assert.equal(await worker.open('/'), page('old'));
+});
+
+test('a font or a second script the shell loads is stored with it', async () => {
+  // Icons are a font. Without it an offline page opens with every icon missing.
+  const FONT = '/assets/fonts/Ionicons.abc.ttf';
+  const shell = page('new').replace('<div', `<link rel="preload" href="${FONT}" as="font"><link rel="preload" href="${BUNDLE('screens')}" as="script"><div`);
+  const files = { '/': shell, [BUNDLE('new')]: 'new bundle', [BUNDLE('screens')]: 'more screens' };
+
+  const worker = workerOver({}, { ...files, [FONT]: 'font bytes' });
+  await worker.install();
+  assert.deepEqual(worker.stored(), ['/', BUNDLE('new'), BUNDLE('screens'), FONT].sort());
+
+  const broken = workerOver(RELEASED, { ...files, [FONT]: page('new') });
+  await broken.install();
+  assert.ok(!broken.stored().includes(FONT), 'a page was stored as the font');
+  broken.goOffline();
+  assert.equal(await broken.open('/'), page('old'));
 });
 
 test('pages are not stored one by one, and copies from before are the last resort', async () => {
