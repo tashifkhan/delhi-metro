@@ -185,6 +185,10 @@ class Operators:
             "special_fare": now - 10.0,
         }
 
+    @staticmethod
+    def _ncrtc_notices(now: int) -> list[dict]:
+        return [{"code": "a", "title": str(now)}]
+
     def _ncrtc(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/commons/journey/").lstrip("/")
         try:
@@ -197,6 +201,7 @@ class Operators:
             data = recorded("ncrtc-station-details")
             for row in data:
                 row["lift"] = [{"name": "Lift", "isOpen": True, "location": str(now)}]
+                row["platforms"][0]["isPremiumLoungeAvailable"] = True
         elif path == "parking/v1/live":
             data = [{"station": {"code": "Z00"}, "availability": [], "read_at": now}]
         elif path == "parking/v1/charges":
@@ -206,7 +211,7 @@ class Operators:
         elif path == "trains/v2/frequency":
             data = {"trains": [], "read_at": now}
         elif path == "web/notifications":
-            data = [{"code": "a", "title": str(now)}]
+            data = self._ncrtc_notices(now)
         elif path in {"app-banners", "statics/news"}:
             data = []
         elif path == "routes/info":

@@ -184,12 +184,13 @@ Environment variables (optional):
 
 A stale fare, live status, parking count or alert is worse than an error. Each of
 those has one age limit in `core/freshness.py`, counted from when the operator was
-asked. The process and Vercel's CDN share it, and neither serves it any later.
+asked. The process and Vercel's CDN share it, and neither serves it any later. The
+app then keeps its own copy for 2 to 5 minutes on top.
 
-| Data | Oldest a passenger can see | If the operator is down |
+| Data | Oldest the API or CDN serves | If the operator is down |
 | --- | --- | --- |
 | DMRC line, station and lift status, and v1 routes and fares | 2 minutes | error |
-| NCRTC lifts and gates | 2 minutes | error |
+| NCRTC lifts and gates | 2 minutes | the station page stays, with their status unknown |
 | NCRTC trains and parking counts | 1 minute | error |
 | Notices | 5 minutes | the feeds that still work, or an error |
 | v2 plan | 1 minute, with Noida and NCRTC fares up to 5 | a fallback plan if there is one, or an error |
@@ -246,7 +247,8 @@ The live endpoints are `/stations/{code}/next-trains`, `/trains/live`, and
 at most once a minute per resource and process. If a refresh fails they return
 an error, so `stale` is always false there. Static feeds, such as the station
 list and `/help`, keep the last good payload and mark it `stale` with its
-original timestamp. Static catalog responses keep
+original timestamp. A station page does the same if its details feed fails, with
+lift and gate status set to null. Static catalog responses keep
 their shared schemas and include freshness on the NCRTC records. The static
 `/help` feed provides contacts, FAQs, and found items. Station
 lists also expose `X-NCRTC-Stale` and `X-NCRTC-Fetched-At` for empty results.

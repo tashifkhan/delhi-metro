@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from clients.frontend import frontend_client
+from core import freshness
 from core.errors import ApiRequestError, UpstreamApiError
 from core.per_loop import PerLoop
 from core.upstream_cache import UpstreamCache
@@ -134,6 +135,11 @@ async def _discover_map_assets() -> MapAssetListResponse:
                 patterns.setdefault(source_path, pattern)
 
     heads = await asyncio.gather(*(frontend_client.head(path) for path in patterns))
+    failed = [status for status, _, _ in heads if status >= 400]
+    if failed:
+        if len(failed) == len(heads):
+            raise UpstreamApiError("DMRC map files could not be checked", failed[0])
+        freshness.do_not_store()  # The missing ones may be back in a moment.
     assets: list[MapAsset] = []
     for (source_path, pattern), (status, headers, url) in zip(
         patterns.items(), heads, strict=True

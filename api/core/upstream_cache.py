@@ -37,6 +37,7 @@ class _Entry[T]:
     fresh_until: float = 0.0
     stale_until: float = 0.0
     error: UpstreamApiError | None = None  # Set if the last refresh failed.
+    failed: int = 0  # Which fetch that was.
     retry_at: float = 0.0
 
 
@@ -93,7 +94,7 @@ class UpstreamCache[T]:
                 fetch, key, self._ttl if ttl is None else ttl
             )
 
-        if entry.error is None:
+        if entry.error is None or monotonic() < entry.fresh_until:
             if self._live:
                 freshness.expires(entry.fresh_until)
             return Read(entry.value, stale=False)  # type: ignore[arg-type]
@@ -153,6 +154,11 @@ class UpstreamCache[T]:
             held = self._entries.get(key)
             if held is not None and held.number > entry.number:
                 return held  # A fetch that started later has already finished.
+            if held is not None and held.failed > entry.number:
+                # A later fetch failed. The value is good, but so is its backoff.
+                entry = replace(
+                    entry, error=held.error, failed=held.failed, retry_at=held.retry_at
+                )
             self._put(key, entry)
             return entry
 
@@ -167,6 +173,7 @@ class UpstreamCache[T]:
                 held,
                 # A copy, because `exc` keeps every frame it passed through alive.
                 error=UpstreamApiError(exc.message, exc.status_code),
+                failed=max(held.failed, number),
                 retry_at=monotonic() + self._retry_after,
             )
             self._put(key, entry)

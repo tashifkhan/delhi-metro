@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
+from core import freshness
 from core.config import settings
 from core.errors import UpstreamApiError
 from core.http_client import LoopBoundClient, ssl_context
@@ -160,6 +161,7 @@ class DmrcFrontendClient(LoopBoundClient):
             try:
                 bundle = await self._get_text(bundle_path)
             except UpstreamApiError:
+                freshness.do_not_store()  # The full-size map is only named here.
                 continue
             for asset_path in self._extract_static_asset_paths(bundle):
                 discovered.setdefault(f"bundle:{asset_path}", asset_path)

@@ -9,7 +9,9 @@ from __future__ import annotations
 import unittest
 from collections.abc import Callable
 from datetime import datetime
+from unittest.mock import AsyncMock, patch
 
+from core.errors import UpstreamApiError
 from schemas.planner import PlannedJourney
 from tests.data_age import DELHI, Clock, FakeCdn, Operators
 
@@ -53,7 +55,13 @@ LIVE: dict[str, tuple[str, int, Callable[[dict], list[float]]]] = {
         f"{V1}/ncrtc/parking", 60, lambda body: [body["data"]["live"][0]["read_at"]]
     ),
     "NCRTC lift status": (
-        f"{V1}/ncrtc/stations/Z00", 120, lambda body: [body["lifts"][0]["location"]]
+        f"{V1}/ncrtc/stations/Z00",
+        120,
+        lambda body: [
+            lift["location"]
+            for lift in body["lifts"]
+            if lift["name"] == "Lift" and lift["status"] is not None
+        ],
     ),
     "NCRTC parking on a station page": (
         f"{V1}/ncrtc/stations/Z00",
@@ -172,10 +180,11 @@ class OutageTests(unittest.TestCase):
         self.assertEqual(response.json()[0]["station_name"], "Rithala")
         self.assertEqual(response.headers["cache-control"], "no-store")
 
-    def test_a_missing_ncrtc_feed_is_not_cached_as_an_empty_list(self) -> None:
+    def test_a_missing_ncrtc_feed_is_not_reported_as_no_notices(self) -> None:
+        # The app saves a 200, so an empty one would replace good notices.
         self.operators.down = {"web/notifications"}
         response = self.cdn.get(f"{V1}/ncrtc/notifications")
-        self.assertEqual((response.status_code, response.json()), (200, []))
+        self.assertEqual(response.status_code, 502)
         self.assertEqual(response.headers["cache-control"], "no-store")
         self.operators.down = set()
         self.clock.now += 31
@@ -202,6 +211,44 @@ class OutageTests(unittest.TestCase):
         self.operators.down = set()
         self.clock.now += 31
         self.assertEqual(len(self.cdn.get(path).json()), 2)
+
+    def test_no_notices_is_an_answer_when_every_feed_works(self) -> None:
+        with patch("tests.data_age.Operators._ncrtc_notices", return_value=[]):
+            response = self.cdn.get(f"{V1}/ncrtc/notifications")
+        self.assertEqual((response.status_code, response.json()), (200, []))
+        self.assertIn("s-maxage", response.headers["cache-control"])
+
+    def test_station_page_outlives_its_details_feed_without_live_parts(self) -> None:
+        path = f"{V1}/ncrtc/stations/Z00"
+        before = self.cdn.get(path).json()
+        self.assertEqual(before["gates"][0]["status"], "Open")
+        self.assertIs(before["lifts"][0]["status"], True)
+        self.assertTrue(before["parking_charges"])
+
+        self.operators.down = {"stations/v2/details"}
+        self.clock.now += 121
+        response = self.cdn.get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        after = response.json()
+        self.assertTrue(after["stale"])
+        self.assertEqual(after["fetched_at"], before["fetched_at"])
+        for name in ("station_facility", "mobile", "first_last_train", "latitude"):
+            self.assertEqual(after[name], before[name], name)
+        for name in ("gates", "lifts", "escalators", "premium_lounges"):
+            self.assertEqual(len(after[name]), len(before[name]), name)
+            for item in after[name]:
+                self.assertIsNone(item["isOpen"], name)
+                self.assertIsNone(item.get("status"), name)
+        self.assertEqual(after["parking_charges"], {})
+        # The parking counts have their own feed, which still works.
+        self.assertEqual(after["parkings"][0]["read_at"], int(self.clock.now))
+
+    def test_station_page_is_an_error_if_there_never_was_a_copy(self) -> None:
+        self.operators.down = {"stations/v2/details"}
+        with patch("services.ncrtc.station._last_details", None):
+            response = self.cdn.get(f"{V1}/ncrtc/stations/Z00")
+        self.assertEqual(response.status_code, 502)
 
     def test_station_page_without_parking_is_not_cached(self) -> None:
         self.operators.down = {"parking/v1/live"}
@@ -238,6 +285,65 @@ class OutageTests(unittest.TestCase):
         self.operators.down = {"nmrc"}
         response = self.cdn.get(PLAN.format("NM04", "NM17"))
         self.assertIn("published fare table", response.json()["fallback_reason"])
+        self.assertEqual(response.headers["cache-control"], "no-store")
+
+
+class MapListTests(unittest.TestCase):
+    """A map that couldn't be checked must not go missing for a day."""
+
+    path = f"{V1}/dmrc/maps/assets"
+    maps = ("mapimgEng.jpg", "AIRPORT-EXPRESS.jpg")
+
+    def setUp(self) -> None:
+        self.cdn = FakeCdn(Clock(self))
+        self.failing: set[str] = set()
+        client = "services.dmrc.map_asset.frontend_client"
+        for name, replacement in {
+            "get_manifest_files": self._manifest,
+            "_get_text": self._bundle,
+            "head": self._head,
+        }.items():
+            patcher = patch(f"{client}.{name}", AsyncMock(side_effect=replacement))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    async def _manifest(self) -> dict[str, str]:
+        return {
+            "main.js": "/static/js/main.1.js",
+            **{name: f"/static/media/{name}" for name in self.maps},
+        }
+
+    async def _bundle(self, path: str) -> str:
+        if path in self.failing:
+            raise UpstreamApiError("DMRC frontend bundle request failed", 503)
+        return '"static/media/DMRC-NMRC-and-NCRTC-MAP.jpg"'
+
+    async def _head(self, path: str) -> tuple[int, dict[str, str], str]:
+        status = 503 if path in self.failing else 200
+        return status, {}, f"https://delhimetrorail.com{path}"
+
+    def assert_short_then_complete(self, count: int) -> None:
+        response = self.cdn.get(self.path)
+        self.assertEqual(len(response.json()["assets"]), count)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.failing.clear()
+        response = self.cdn.get(self.path)
+        self.assertEqual(len(response.json()["assets"]), 3)
+        self.assertIn("s-maxage", response.headers["cache-control"])
+
+    def test_list_with_a_failed_check_is_not_kept(self) -> None:
+        self.failing = {"/static/media/AIRPORT-EXPRESS.jpg"}
+        self.assert_short_then_complete(2)
+
+    def test_list_without_the_bundle_is_not_kept(self) -> None:
+        self.failing = {"/static/js/main.1.js"}  # It names the full-size map.
+        self.assert_short_then_complete(2)
+
+    def test_no_successful_check_is_an_error(self) -> None:
+        with patch.object(self, "maps", ()):
+            self.failing = {"/static/media/DMRC-NMRC-and-NCRTC-MAP.jpg"}
+            response = self.cdn.get(self.path)
+        self.assertEqual(response.status_code, 502)
         self.assertEqual(response.headers["cache-control"], "no-store")
 
 
