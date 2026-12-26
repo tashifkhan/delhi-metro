@@ -93,13 +93,16 @@ export interface Page {
 // Routes, read from the app's own linking config so the two cannot disagree.
 // ---------------------------------------------------------------------------
 
-type Screens = Record<string, string | { path?: string; screens?: Screens }>;
+type Parse = Record<string, (value: string) => string>;
+type Screens = Record<string, string | { path?: string; parse?: Parse; screens?: Screens }>;
+type Route = { screen: string; parts: string[]; parse?: Parse };
 
-function flatten(screens: Screens, parent: string[] = []): { screen: string; parts: string[] }[] {
+function flatten(screens: Screens, parent: string[] = []): Route[] {
   return Object.entries(screens).flatMap(([screen, config]) => {
     const path = typeof config === 'string' ? config : (config.path ?? '');
     const parts = [...parent, ...path.split('/').filter(Boolean)];
-    return typeof config === 'string' || !config.screens ? [{ screen, parts }] : flatten(config.screens, parts);
+    if (typeof config === 'string') return [{ screen, parts }];
+    return config.screens ? flatten(config.screens, parts) : [{ screen, parts, parse: config.parse }];
   });
 }
 
@@ -118,8 +121,12 @@ function matchRoute(pathname: string): { screen: string; params: PageParams } | 
   for (const route of ROUTES) {
     if (route.parts.length !== parts.length) continue;
     if (!route.parts.every((part, i) => part.startsWith(':') || part === parts[i])) continue;
-    const params = route.parts.flatMap((part, i) => (part.startsWith(':') ? [[part.slice(1), parts[i]]] : []));
-    return { screen: route.screen, params: Object.fromEntries(params) };
+    const params: Record<string, string> = {};
+    route.parts.forEach((part, i) => {
+      const name = part.slice(1);
+      if (part.startsWith(':')) params[name] = route.parse?.[name]?.(parts[i]) ?? parts[i];
+    });
+    return { screen: route.screen, params };
   }
   return null;
 }
@@ -411,22 +418,28 @@ export function pageAt(pathname: string): Page {
       index: false,
     };
   } else {
-    // A screen added to the app without an entry above still opens, with the
-    // front page's text and without being indexed. A test asks for the entry.
-    content = FIXED[screen]?.() ?? { ...FIXED.Home(), index: false };
+    // A screen added to the app without an entry above still opens, but with
+    // no address of its own and out of search. A test asks for the entry.
+    content = FIXED[screen]?.() ?? { description: SITE_NAME, body: `<h1>${SITE_NAME}</h1>`, graph: [], index: false };
   }
 
   const { path, title } = pageMeta(screen, params, stationRef);
-  return { status: 200, app: true, title, canonical: SITE_URL + path, index: true, ...content };
+  return { status: 200, app: true, title, canonical: path === null ? null : SITE_URL + path, index: true, ...content };
 }
 
 export const HAS_CONTENT = new Set([...Object.keys(FIXED), 'StationDetail', 'LineStations', 'JourneyResults']);
 
+/**
+ * System colours follow the `color-scheme` the boot script sets from the stored
+ * theme, in browsers without `light-dark()` too. The installed app opens
+ * without the text, the way apps do.
+ */
 const STYLE =
-  '#prerender{box-sizing:border-box;width:100%;height:100%;overflow:auto;padding:32px 20px 64px;font:16px/1.6 "Roboto Flex",system-ui,sans-serif;color:#1b1b1f;color:light-dark(#1b1b1f,#e6e1e6)}' +
+  '#prerender{box-sizing:border-box;width:100%;height:100%;overflow:auto;padding:32px 20px 64px;font:16px/1.6 "Roboto Flex",system-ui,sans-serif;color:CanvasText}' +
   '#prerender main{max-width:680px;margin:0 auto}#prerender h1{font-size:30px;line-height:1.2;margin:0 0 12px}#prerender h2{font-size:18px;margin:28px 0 8px}#prerender p{margin:0 0 12px}' +
-  '#prerender a{color:#0a4a9c;color:light-dark(#0a4a9c,#a9c7ff);margin-right:12px}#prerender ul,#prerender ol{margin:0;padding:0;list-style:none}#prerender li{padding:8px 0;border-bottom:1px solid #8884}' +
-  '#prerender li a{margin-right:0}#prerender span{display:block;font-size:14px;opacity:.8}#prerender i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:10px}#prerender .w a{display:inline-block}#prerender .n{font-size:14px;opacity:.8;margin-top:24px}';
+  '#prerender a{color:LinkText;color:light-dark(#0a4a9c,#a9c7ff);margin-right:12px}#prerender ul,#prerender ol{margin:0;padding:0;list-style:none}#prerender li{padding:8px 0;border-bottom:1px solid #8884}' +
+  '#prerender li a{margin-right:0}#prerender span{display:block;font-size:14px;opacity:.8}#prerender i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:10px}#prerender .w a{display:inline-block}#prerender .n{font-size:14px;opacity:.8;margin-top:24px}' +
+  '@media (display-mode:standalone){#prerender{display:none}}';
 
 export function headTags(page: Page): string {
   const [title, description, image] = [esc(page.title), esc(page.description), `${SITE_URL}/social/app.png`];

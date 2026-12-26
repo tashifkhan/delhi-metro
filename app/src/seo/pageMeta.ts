@@ -94,13 +94,15 @@ const segment = (value: string | undefined) => encodeURIComponent(value ?? '');
 
 /**
  * `screen` is the route name in `src/navigation/linking.ts`. A station or a
- * trip opens under several tabs, and all of them share one address here.
+ * trip opens under several tabs, and all of them share one address here. The
+ * path is null for a screen with no entry above, so that it never claims to be
+ * another page.
  */
 export function pageMeta(
   screen: string,
   params: PageParams,
   station: (code: string) => StationRef,
-): { path: string; title: string } {
+): { path: string | null; title: string } {
   switch (screen) {
     case 'StationDetail': {
       const code = params.stationCode ?? '';
@@ -118,7 +120,8 @@ export function pageMeta(
       };
     }
     default: {
-      const [path, title] = FIXED[screen] ?? FIXED.Home;
+      if (!FIXED[screen]) return { path: null, title: SITE_NAME };
+      const [path, title] = FIXED[screen];
       return { path, title: branded(title) };
     }
   }

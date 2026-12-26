@@ -15,7 +15,9 @@ The app draws itself in the browser, so the export is one HTML file with an empt
 ## Rules
 
 - The text is visible. It sits inside `#root` until React replaces it, and it only
-  states what the app shows. Do not hide it or add claims for search engines.
+  states what the app shows. Do not hide it from browsers or add claims for search
+  engines. Only the installed app skips it.
+- Codes in an address work in either case. The canonical link is always upper case.
 - The Worker never calls an operator to build a page. Pages print the date of the
   saved data.
 - Trips, saved items and settings are `noindex`.

@@ -6,7 +6,22 @@ import { pageMeta, SITE_URL, type PageParams } from './pageMeta';
 
 const stations = new Map(network.stations.map((station) => [station.code, station]));
 
-let shown: string | null = null;
+let shown: string | null | undefined;
+
+/** No link at all is better than a wrong one: Safari then shares the address bar. */
+function setCanonical(path: string | null) {
+  let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (path === null) {
+    link?.remove();
+    return;
+  }
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'canonical';
+    document.head.appendChild(link);
+  }
+  link.href = SITE_URL + path;
+}
 
 /**
  * Keeps the tab title and the canonical link on the page being read.
@@ -38,11 +53,12 @@ export const documentTitle: DocumentTitleOptions | undefined = {
     });
     if (page.path === shown) return document.title;
 
-    const first = shown === null;
+    const first = shown === undefined;
     shown = page.path;
-    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (first && canonical) return document.title;
-    if (canonical) canonical.href = SITE_URL + page.path;
+    // The Worker leaves the link out where there is nothing to name, such as an
+    // unknown station, so the first page only gets a title here.
+    if (first) return document.querySelector('link[rel="canonical"]') ? document.title : page.title;
+    setCanonical(page.path);
     return page.title;
   },
 };
