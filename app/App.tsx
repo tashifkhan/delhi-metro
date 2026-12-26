@@ -4,10 +4,10 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { PaperProvider } from 'react-native-paper';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { apiClient } from './src/api/client';
 import { queryClient } from './src/api/queryClient';
+import { GestureRoot } from './src/components/GestureRoot';
 import { DIProvider } from './src/di/DIContext';
 import { createServiceContainer } from './src/di/container';
 import { ThemeProvider, useAppTheme, useFocusRing, useBrowserChrome } from './src/theme';
@@ -16,7 +16,6 @@ import { OfflinePackProvider } from './src/offline/OfflinePackContext';
 import { QuickActionsBridge } from './src/saved/QuickActionsBridge';
 import type { RootTabParamList } from './src/navigation/types';
 import { RootTabs } from './src/navigation/RootTabs';
-import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { navigationLinking } from './src/navigation/linking';
 import { documentTitle } from './src/seo/documentTitle';
 import { MetroNetworkProvider, useMetroNetwork } from './src/network';
@@ -50,10 +49,20 @@ function AppNavigation() {
   return <RootTabs />;
 }
 
+/**
+ * First-launch setup. The web skips it: a visitor often arrives on a shared
+ * route link and should land on it, and the same choices sit in Settings there.
+ */
+function Onboarding() {
+  if (Platform.OS === 'web') return null;
+  // Shown once per install, so later launches never load it.
+  const { OnboardingScreen } =
+    require('./src/screens/OnboardingScreen') as typeof import('./src/screens/OnboardingScreen');
+  return <OnboardingScreen />;
+}
+
 function AppInner() {
   const { paperTheme, navTheme, isDark, settingsLoaded, settings } = useAppTheme();
-  // The web skips setup: a visitor often arrives on a shared route link and
-  // should land on it. The same choices sit in Settings there.
   const onboarding = settingsLoaded && !settings.onboarded && Platform.OS !== 'web';
 
   useFocusRing(paperTheme.colors.primary);
@@ -68,7 +77,7 @@ function AppInner() {
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <QuickActionsBridge navigationRef={navigationRef} />
       {onboarding ? (
-        <OnboardingScreen />
+        <Onboarding />
       ) : settingsLoaded ? (
         <NavigationContainer
           ref={navigationRef}
@@ -91,7 +100,7 @@ function AppInner() {
 
 export default function App() {
   return (
-    <GestureHandlerRootView>
+    <GestureRoot>
       <SafeAreaProvider>
         <ThemeProvider>
           <MetroNetworkProvider>
@@ -107,6 +116,6 @@ export default function App() {
           </MetroNetworkProvider>
         </ThemeProvider>
       </SafeAreaProvider>
-    </GestureHandlerRootView>
+    </GestureRoot>
   );
 }

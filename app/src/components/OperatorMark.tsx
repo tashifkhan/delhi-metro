@@ -12,8 +12,8 @@ import type { MetroNetwork } from '../types';
  * where "Delhi Metro" would crowd the line badges beside it.
  */
 const MARKS: Partial<Record<MetroNetwork, ReturnType<typeof require>>> = {
-  dmrc: require('../../assets/operators/dmrc.png'),
-  nmrc: require('../../assets/operators/nmrc.png'),
+  dmrc: require('../../assets/operators/dmrc.webp'),
+  nmrc: require('../../assets/operators/nmrc.webp'),
 };
 
 interface Props {

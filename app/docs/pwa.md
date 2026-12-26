@@ -68,6 +68,26 @@ Do not rename `CACHE` in `public/sw.js` when the caching rules change. The
 activate handler deletes every cache with another name, bundles included, and
 anyone who goes offline before the next page load is left with a blank app.
 
+## Two downloads
+
+The page loads Plan first. Every other screen, with the map, Reanimated and the
+gesture handler, is a second file called `laterScreens-*.js`.
+`src/navigation/screens.web.tsx` fetches it once the browser is idle, or
+straight away when the address is any page other than `/`.
+
+`build:web` ends by naming the second file and the icon font in `index.html`
+(`scripts/list-web-chunks.cjs`), so a worker that stores the files the page
+names has them all. The worker also caches it when the page fetches it. If the file
+can't be fetched, the screen says so and offers a reload.
+
+`build:web` ends with `scripts/check-web-build.cjs`, which reads the exported
+files and fails when the first download is over its size budget or holds worklet
+source. `deploy:web` runs `build:web`, so a build that fails is never published.
+
+Add a screen to `laterScreens.ts` and to both `screens` files. Import it
+directly from a navigator and it moves into the first download, along with
+everything it uses.
+
 ## Icons
 
 Generated from `assets/icon.png` and flattened onto the adaptive icon's
