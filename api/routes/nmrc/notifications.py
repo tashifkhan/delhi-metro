@@ -2,10 +2,13 @@
 
 from fastapi import APIRouter
 
+from core.cdn import NOTICES, cdn
 from schemas.notification import PassengerNotification, PassengerNotificationDetail
 from services.nmrc.notification import get_notification_detail, list_notifications
 
-router = APIRouter(prefix="/notifications", tags=["nmrc"])
+router = APIRouter(
+    prefix="/notifications", tags=["nmrc"], dependencies=[cdn(NOTICES)]
+)
 
 
 @router.get(
