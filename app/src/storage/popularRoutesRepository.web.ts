@@ -48,8 +48,6 @@ function readAll(): Record<string, StoredRoute> {
 }
 
 export const popularRoutesRepository = {
-  buildRouteKey,
-
   async savePlannedJourney(
     fromStationCode: string,
     toStationCode: string,

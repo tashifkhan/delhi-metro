@@ -110,32 +110,6 @@ export interface StationSearchResult {
   network?: MetroNetwork;
 }
 
-export interface JourneyPathPoint {
-  name: string;
-  status: string | null;
-}
-
-export interface JourneyRouteSegment {
-  line: string;
-  line_no: number | null;
-  path: JourneyPathPoint[];
-  path_time: string | null;
-  'map-path': string[];
-  station_interchange_time: number;
-  start: string;
-  end: string;
-}
-
-export interface JourneyFareWithRoute {
-  stations: number;
-  from: string;
-  to: string;
-  total_time: string;
-  weekday_fare: number;
-  weekend_fare: number;
-  route: JourneyRouteSegment[];
-}
-
 export interface FirstLastTrainSegment {
   start_st: string;
   start_time: string;
@@ -159,14 +133,6 @@ export interface LastTrainInfo {
 export interface FirstLastTrainResponse {
   first_train: FirstTrainInfo | null;
   last_train: LastTrainInfo | null;
-}
-
-/** @deprecated Prefer PlannedJourney from the v2 planner. */
-export interface JourneyPlan {
-  least_distance_fare: JourneyFareWithRoute;
-  minimum_interchange_fare: JourneyFareWithRoute;
-  least_distance_train: FirstLastTrainResponse;
-  minimum_interchange_train: FirstLastTrainResponse;
 }
 
 /** Upstream that produced a v2 journey plan. */

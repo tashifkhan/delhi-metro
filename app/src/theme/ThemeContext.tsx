@@ -77,8 +77,8 @@ function createPaperTheme(
   };
 }
 
-export const paperLightTheme: MD3Theme = createPaperTheme(false, lightScheme);
-export const paperDarkTheme: MD3Theme = createPaperTheme(true, darkScheme);
+const paperLightTheme: MD3Theme = createPaperTheme(false, lightScheme);
+const paperDarkTheme: MD3Theme = createPaperTheme(true, darkScheme);
 
 /**
  * Semantic status roles. Deliberately fixed rather than palette-derived:
@@ -386,9 +386,3 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 export function useAppTheme() {
   return useContext(ThemeContext);
 }
-
-export const themeRuntimeConfig = {
-  isAndroid12Plus: IS_ANDROID_12_PLUS,
-  shouldUseDynamicTheme: DYNAMIC_THEME_AVAILABLE,
-  fallbackSourceColor: FALLBACK_SOURCE_COLOR,
-} as const;

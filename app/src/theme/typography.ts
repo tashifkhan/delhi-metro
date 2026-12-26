@@ -47,5 +47,3 @@ export const overline: TextStyle = {
   letterSpacing: 1.1,
   fontWeight: weights.semibold,
 };
-
-export const typography = { weights, emphasis, tabular, overline } as const;
