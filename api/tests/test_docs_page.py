@@ -2,10 +2,14 @@
 
 import json
 import re
+import shutil
+import subprocess
 from html import unescape
 from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
@@ -13,9 +17,13 @@ from core.canonical import CANONICAL
 from main import app
 from routes._docs_catalog import ALL_ENDPOINTS, EXAMPLES
 from routes.docs import CORE_PATHS
+from schemas.common import ApiErrorResponse
 
 client = TestClient(app)
 SPEC = app.openapi()
+MODELS = {route.path: route.response_model for route in app.routes if isinstance(route, APIRoute)}
+HERE = Path(__file__).parent
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 PAGES = {"/": f"{CANONICAL}/api", "/playground": f"{CANONICAL}/api/playground"}
 
 
@@ -36,6 +44,9 @@ class Page(HTMLParser):
         self.remote: list[str] = []
         self.open: list[str] = []
         self.stray: list[str] = []
+        self.scripts: list[str] = []
+        self.tree: list = ["#document", {}, []]
+        self.nodes: list[list] = [self.tree]
         self.feed(html)
 
     def handle_endtag(self, tag):
@@ -43,12 +54,21 @@ class Page(HTMLParser):
             return
         if self.open and self.open[-1] == tag:
             self.open.pop()
+            node = self.nodes.pop()
+            if tag == "script" and "type" not in node[1]:
+                self.scripts.append("".join(node[2]))
         else:
             self.stray.append(tag)
 
+    def handle_data(self, data):
+        self.nodes[-1][2].append(data)
+
     def handle_starttag(self, tag, attrs):
+        node = [tag, {name: value or "" for name, value in attrs}, []]
+        self.nodes[-1][2].append(node)
         if tag not in VOID:
             self.open.append(tag)
+            self.nodes.append(node)
         attr = dict(attrs)
         if tag == "meta" and "content" in attr:
             self.meta[attr.get("name") or attr.get("property") or ""] = attr["content"]
@@ -92,28 +112,31 @@ def test_documented_parameters_match_the_api(endpoint):
     assert documented == real
 
 
+def assert_same_as_model(model, example):
+    """Every field at every depth: none missing, none the model would drop."""
+
+    adapter = TypeAdapter(model)
+    assert adapter.dump_python(adapter.validate_python(example), mode="json", by_alias=True) == example
+
+
 @pytest.mark.parametrize("endpoint", [e for e in ALL_ENDPOINTS if e.example], ids=lambda e: e.anchor)
-def test_examples_fit_the_response_model(endpoint):
-    schema = SPEC["paths"][endpoint.path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
-    example = EXAMPLES[endpoint.example]
-    if schema.get("type") == "array":
-        assert isinstance(example, list) and example
-        name, items = schema["items"]["$ref"].rsplit("/", 1)[-1], example
-    elif "$ref" in schema:
-        name, items = schema["$ref"].rsplit("/", 1)[-1], [example]
-    else:
-        return
-    known = SPEC["components"]["schemas"][name]
-    for item in items:
-        assert set(known.get("required", [])) <= set(item)
-        # Some models pass on operator fields they do not declare.
-        if not known.get("additionalProperties"):
-            assert set(item) <= set(known["properties"])
+def test_examples_are_what_the_response_model_returns(endpoint):
+    assert_same_as_model(MODELS[endpoint.path], EXAMPLES[endpoint.example])
 
 
-def test_examples_are_plain_json():
-    TypeAdapter(dict).validate_python(EXAMPLES)
-    assert {e.example for e in ALL_ENDPOINTS if e.example} <= set(EXAMPLES)
+def test_the_error_example_fits_the_error_model():
+    assert_same_as_model(ApiErrorResponse, EXAMPLES["error_404"])
+
+
+def test_map_downloads_are_described_for_both_hosts():
+    downloads = [e for e in ALL_ENDPOINTS if e.path.endswith("/download")]
+    assert len(downloads) == 3
+    for endpoint in downloads:
+        assert "dmrc-rest-api.vercel.app" in endpoint.text and "307" in endpoint.text
+        assert "ncr-metro.tashif.codes" in endpoint.text and "200" in endpoint.text
+    # The text is only true while the Worker follows redirects itself.
+    worker = (HERE.parents[1] / "app" / "worker" / "index.ts").read_text(encoding="utf-8")
+    assert "redirect: 'follow'" in worker
 
 
 @pytest.mark.parametrize("path", PAGES)
@@ -164,9 +187,88 @@ def test_page_structure(path):
     assert page.remote == []
 
 
-def test_the_scripts_have_no_reversed_character_range():
-    # A `[→->]` range once threw while parsing and took the whole playground down.
-    assert "[\u2192->]" not in client.get("/playground").text
+@needs_node
+@pytest.mark.parametrize("path", PAGES)
+def test_the_scripts_parse(path):
+    # One syntax error takes the whole page down, as an invalid regex once did.
+    _, page = fetch(path)
+    assert page.scripts
+    for script in page.scripts:
+        checked = subprocess.run(["node", "--check", "-"], input=script, capture_output=True, text=True)
+        assert checked.returncode == 0, checked.stderr
+
+
+def run_in_page(path: str, scenario: str):
+    """Run JavaScript in the page, after the page's own scripts. See `fixtures/page_dom.cjs`."""
+
+    _, page = fetch(path)
+    done = subprocess.run(
+        ["node", str(HERE / "fixtures" / "page_dom.cjs")],
+        input=json.dumps({"tree": page.tree, "scripts": page.scripts, "scenario": scenario}),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+@needs_node
+def test_a_link_to_a_section_the_filter_hides_clears_the_filter():
+    assert run_in_page(
+        "/",
+        """
+        const input = document.getElementById('find'), noida = document.getElementById('nmrc');
+        const link = (id) => document.querySelector(`.side a[href="#${id}"]`);
+        const type = (text) => { input.value = text; input.fire('input'); };
+        const seen = [];
+        type('parking');
+        seen.push([input.value, noida.hidden]);
+        link('ncrtc').click();  // has the match, so the filter stays
+        seen.push([input.value, noida.hidden]);
+        link('nmrc').click();
+        seen.push([input.value, noida.hidden]);
+        type('parking');
+        link('nmrc').click();  // already in the address bar, so no hashchange
+        seen.push([input.value, noida.hidden]);
+        return seen;
+        """,
+    ) == [["parking", True], ["parking", True], ["", False], ["", False]]
+
+
+@needs_node
+def test_running_an_endpoint_keeps_focus_and_ignores_repeat_clicks():
+    assert run_in_page(
+        "/playground",
+        """
+        const button = document.querySelector('#v1-health form button');
+        const state = () => [document.activeElement === button, button.getAttribute('aria-disabled'), requests.length];
+        button.focus();
+        button.click(); button.click(); button.click();
+        const running = state();
+        requests[0].reject(new Error('offline'));
+        await settled();
+        const finished = state();
+        button.click();
+        return [running, finished, state()];
+        """,
+    ) == [[True, "true", 1], [True, None, 1], [True, "true", 2]]
+
+
+@needs_node
+def test_running_the_main_endpoints_keeps_focus_and_ignores_repeat_clicks():
+    assert run_in_page(
+        "/playground",
+        """
+        const button = document.querySelector('#trip button'), label = button.textContent;
+        button.focus();
+        button.click(); button.click();
+        const running = [document.activeElement === button, button.getAttribute('aria-disabled'), requests.length];
+        requests.forEach((request) => request.reject(new Error('offline')));
+        await settled();
+        return [running, [document.activeElement === button, button.getAttribute('aria-disabled'), button.textContent === label]];
+        """,
+    ) == [[True, "true", len(CORE_PATHS)], [True, None, True]]
 
 
 def test_the_playground_can_run_its_main_endpoints():
@@ -179,6 +281,9 @@ def test_pages_are_cacheable_and_answer_head(path):
     response = client.get(path)
     assert "max-age=300" in response.headers["cache-control"]
     assert "stale-while-revalidate" in response.headers["cdn-cache-control"]
+    # On vercel.app the same address redirects browsers. Vercel does not say it
+    # keeps the two apart, so it stores neither.
+    assert response.headers["vercel-cdn-cache-control"] == "no-store"
     assert "x-robots-tag" not in response.headers
     assert client.head(path).status_code == 200
 

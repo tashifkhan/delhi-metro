@@ -41,7 +41,7 @@ p code,dd code,li code{background:var(--panel-2);border-radius:4px;padding:.1em 
 .btn:hover{background:var(--panel-2)}
 .btn.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn.go:hover{filter:brightness(1.08)}
-.btn:disabled{opacity:.6;cursor:default}
+.btn[aria-disabled]{opacity:.6;cursor:default}
 .row{display:flex;flex-wrap:wrap;gap:10px}
 .code{position:relative;margin:14px 0}
 .code pre{margin:0;padding:14px 16px;overflow:auto;max-height:380px;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-size:13px;line-height:1.65;tab-size:2}
@@ -195,7 +195,10 @@ document.addEventListener('keydown',function(e){
   if(e.key==='Escape'&&document.activeElement===input){input.value='';filter()}
 });
 
-function openTarget(){var t=document.getElementById(location.hash.slice(1));if(t&&t.tagName==='DETAILS'){t.open=true;t.scrollIntoView()}}
+/* A link to something the filter hides clears the filter. */
+function reveal(id){var t=document.getElementById(id);if(t&&t.closest('[hidden]')){input.value='';filter()}return t}
+document.addEventListener('click',function(e){var a=e.target.closest('a[href^="#"]');if(a)reveal(a.hash.slice(1))});
+function openTarget(){var t=reveal(location.hash.slice(1));if(t&&t.tagName==='DETAILS'){t.open=true;t.scrollIntoView()}}
 addEventListener('hashchange',openTarget);openTarget();
 
 var links={};document.querySelectorAll('.side a').forEach(function(a){links[a.hash.slice(1)]=a});
@@ -268,12 +271,16 @@ function target(form){
   var s=q.toString();return url+(s?'?'+s:'');
 }
 
+/* `disabled` would drop keyboard focus to the top of the page while a request runs. */
+function busy(btn,on){if(on)btn.setAttribute('aria-disabled','true');else btn.removeAttribute('aria-disabled')}
+function isBusy(btn){return btn.getAttribute('aria-disabled')==='true'}
+
 function run(ep){
   var form=ep.querySelector('form'),out=ep.querySelector('.out'),st=ep.querySelector('.st'),btn=form.querySelector('button');
-  if(!form.reportValidity())return Promise.resolve();
+  if(isBusy(btn)||!form.reportValidity())return Promise.resolve();
   var url=target(form),t=performance.now();
   if(form.dataset.file){window.open(url,'_blank','noopener');return Promise.resolve()}
-  ep.open=true;btn.disabled=true;st.className='st';st.textContent='running';
+  ep.open=true;busy(btn,true);st.className='st';st.textContent='running';
   return fetch(url).then(function(r){return r.text().then(function(body){
     var ms=Math.round(performance.now()-t),data;
     try{data=JSON.parse(body)}catch(e){}
@@ -289,17 +296,17 @@ function run(ep){
     })});
   })}).catch(function(e){
     st.className='st bad';st.textContent='failed';out.innerHTML='<p class="url">'+esc(e.message||'Request failed.')+'</p>';
-  }).finally(function(){btn.disabled=false});
+  }).finally(function(){busy(btn,false)});
 }
 
 all('.ep').forEach(function(ep){ep.querySelector('form').addEventListener('submit',function(e){e.preventDefault();run(ep)})});
 trip.addEventListener('submit',function(e){
-  e.preventDefault();syncTrip();
+  e.preventDefault();if(isBusy(runAll))return;syncTrip();
   var label=trip.elements.from_station_code.value.trim()+' \u2192 '+trip.elements.to_station_code.value.trim();
   writeRecent([label].concat(readRecent().filter(function(x){return x!==label})));drawRecent();
   var core=all('.ep[data-core]'),done=0,text=runAll.textContent;
-  runAll.disabled=true;runAll.textContent='0 of '+core.length+' done';
-  Promise.all(core.map(function(ep){return run(ep).then(function(){runAll.textContent=(++done)+' of '+core.length+' done'})})).finally(function(){runAll.disabled=false;runAll.textContent=text});
+  busy(runAll,true);runAll.textContent='0 of '+core.length+' done';
+  Promise.all(core.map(function(ep){return run(ep).then(function(){runAll.textContent=(++done)+' of '+core.length+' done'})})).finally(function(){busy(runAll,false);runAll.textContent=text});
 });
 """
 )
