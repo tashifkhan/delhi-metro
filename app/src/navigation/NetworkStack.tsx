@@ -1,9 +1,7 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useStackScreenOptions } from './useStackScreenOptions';
 
-import { NetworkScreen } from '../screens/NetworkScreen';
-import { LineStationsScreen } from '../screens/LineStationsScreen';
-import { StationDetailScreen } from '../screens/StationDetailScreen';
+import { screens } from './screens';
 import type { NetworkStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<NetworkStackParamList>();
@@ -13,15 +11,15 @@ export function NetworkStack() {
 
   return (
     <Stack.Navigator screenOptions={screenOptions}>
-      <Stack.Screen name="Network" component={NetworkScreen} options={{ title: 'Network' }} />
+      <Stack.Screen name="Network" getComponent={screens.NetworkScreen} options={{ title: 'Network' }} />
       <Stack.Screen
         name="LineStations"
-        component={LineStationsScreen}
+        getComponent={screens.LineStationsScreen}
         options={({ route }) => ({ title: route.params.lineName })}
       />
       <Stack.Screen
         name="StationDetail"
-        component={StationDetailScreen}
+        getComponent={screens.StationDetailScreen}
         options={({ route }) => ({ title: route.params.stationName })}
       />
     </Stack.Navigator>

@@ -58,6 +58,22 @@ register, so test installing there.
 Bump `CACHE` in `public/sw.js` when the caching rules change. The activate
 handler deletes every cache whose name no longer matches.
 
+## Two downloads
+
+The page loads Plan first. Every other screen, with the map, Reanimated and the
+gesture handler, is a second file called `laterScreens-*.js`.
+`src/navigation/screens.web.tsx` fetches it once the browser is idle, or
+straight away when the address is any page other than `/`.
+
+Both files sit under `/_expo/static/`, so the worker caches the second one when
+the page fetches it. A visitor who has only opened Plan can still open the map
+underground on a later visit. If the file can't be fetched, the screen says so
+and offers a reload.
+
+Add a screen to `laterScreens.ts` and to both `screens` files. Import it
+directly from a navigator and it moves into the first download, along with
+everything it uses.
+
 ## Icons
 
 Generated from `assets/icon.png` and flattened onto the adaptive icon's
