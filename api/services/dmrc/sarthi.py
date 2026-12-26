@@ -8,7 +8,7 @@ planner behind it.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from clients.sarthi import sarthi_client
@@ -87,6 +87,44 @@ def _leg(raw: SarthiRouteLeg) -> PlannedLeg:
         end_time=raw.end_time,
         interchange_minutes=raw.station_interchange_time,
     )
+
+
+def _clock(value: str | None) -> timedelta | None:
+    """`HH:MM:SS` as a time span, or None when it isn't one."""
+
+    try:
+        hours, minutes, seconds = (int(part) for part in (value or "").split(":"))
+    except ValueError:
+        return None
+    return timedelta(hours=hours, minutes=minutes, seconds=seconds)
+
+
+def _follow_on(legs: list[PlannedLeg], departure: datetime | None) -> None:
+    """Make each leg start when the one before it, and the change, are done.
+
+    Sarthi starts every leg at its own current time, so the last leg's end isn't
+    the arrival, and a later departure is ignored. Times it doesn't give stay
+    empty from that leg on.
+    """
+
+    if departure is not None:
+        at = _clock(departure.strftime("%H:%M:%S"))
+    else:
+        at = _clock(legs[0].start_time) if legs else None
+    for index, leg in enumerate(legs):
+        ride = _clock(leg.duration)
+        if at is not None and index:
+            at += timedelta(minutes=leg.interchange_minutes or 0)
+        leg.start_time = _time_of_day(at)
+        at = at + ride if at is not None and ride is not None else None
+        leg.end_time = _time_of_day(at)
+
+
+def _time_of_day(at: timedelta | None) -> str | None:
+    if at is None:
+        return None
+    seconds = int(at.total_seconds()) % 86_400
+    return f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
 
 
 def normalize(
@@ -192,6 +230,7 @@ async def plan_journey(
         exclude_airport_line=exclude_airport_line,
     )
     departure = local_departure(journey_time)
+    _follow_on(plan.legs, departure if journey_time else None)
     airport_line = any(is_airport_leg(leg) for leg in plan.legs)
     airport_fare = None
     if airport_line and journey.fare_breakup:
