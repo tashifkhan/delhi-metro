@@ -203,8 +203,11 @@ class Operators:
                 row["lift"] = [{"name": "Lift", "isOpen": True, "location": str(now)}]
                 row["platforms"][0]["isPremiumLoungeAvailable"] = True
                 # Not in the real feed today, but the schema would let it in.
-                for key in ("gates", "platforms", "lift"):
-                    row[key][0]["status"] = "Open"
+                for key in ("gates", "platforms", "lift", "facilities", "trainTiming", "stationLayout"):
+                    for item in row.get(key) or []:
+                        item["status"] = "Open"
+                        item["isOpen"] = True
+                row["feederBusRouteInfo"] = [{"route": "F1", "status": "Open"}]
         elif path == "parking/v1/live":
             data = [{"station": {"code": "Z00"}, "availability": [], "read_at": now}]
         elif path == "parking/v1/charges":

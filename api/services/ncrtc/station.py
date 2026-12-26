@@ -67,36 +67,34 @@ def parse_details(payload: object) -> dict[str, StationDetails]:
     return indexed
 
 
-# What a gate, platform, lift or escalator keeps when its feed is down. Listed
-# by name, so a live field the operator adds later isn't kept by accident.
+# What each list on a station page keeps when its feed is down. Listed by name,
+# so a live field the operator adds later isn't kept by accident. Feeder buses
+# aren't here: the feed has never had any, so their fields aren't known.
 _FIXED_FIELDS = {
-    "id",
-    "number",
-    "name",
-    "location",
-    "directionIndicator",
-    "hasSpecialAid",
-    "isStretcherLiftAvailable",
-    "isPremiumLoungeAvailable",
+    "gates": {"id", "number", "location", "hasSpecialAid"},
+    "platforms": {"id", "number", "location", "isPremiumLoungeAvailable"},
+    "lift": {"id", "name", "location", "isStretcherLiftAvailable"},
+    "escalator": {"id", "name", "location", "directionIndicator"},
+    "facilities": {"id", "name", "location", "icon", "hasSpecialAid"},
+    "trainTiming": {"id", "time", "day", "direction"},
+    "stationLayout": {"id", "level", "displayName", "layout"},
 }
+# The only lists that say whether something is open. None means unknown.
+_OPEN_OR_CLOSED = {"gates", "platforms", "lift", "escalator"}
 
 
 def _without_live_parts(details: StationDetails) -> StationDetails:
     """A copy with nothing in it that can change during the day."""
 
-    def fixed(items: list | None) -> list[dict]:
-        rows = [i if isinstance(i, dict) else i.model_dump(mode="json") for i in items or []]
-        return [{k: v for k, v in row.items() if k in _FIXED_FIELDS} for row in rows]
-
-    return StationDetails.model_validate(
-        details.model_dump(mode="json")
-        | {
-            # `isOpen` stays as None, which means unknown.
-            key: [{**row, "isOpen": None} for row in fixed(getattr(details, key))]
-            for key in ("gates", "platforms", "lift", "escalator")
-        }
-        | {"parkingCharges": None}
-    )
+    row = details.model_dump(mode="json")
+    copy = {key: row[key] for key in ("station", "about", "stationControlRoom")}
+    for key, fields in _FIXED_FIELDS.items():
+        unknown = {"isOpen": None} if key in _OPEN_OR_CLOSED else {}
+        copy[key] = [
+            {name: value for name, value in item.items() if name in fields} | unknown
+            for item in row[key] or []
+        ]
+    return StationDetails.model_validate(copy)
 
 
 # The last good details feed, already without its live parts.

@@ -243,8 +243,14 @@ class OutageTests(unittest.TestCase):
         after = response.json()
         self.assertTrue(after["stale"])
         self.assertEqual(after["fetched_at"], before["fetched_at"])
-        for name in ("station_facility", "mobile", "first_last_train", "latitude"):
+        for name in ("station_facility", "mobile", "latitude"):
             self.assertEqual(after[name], before[name], name)
+        for name in ("first_last_train", "station_layout", "stations_facilities"):
+            self.assertEqual(len(after[name]), len(before[name]), name)
+            for kept, item in zip(after[name], before[name]):
+                self.assertTrue(kept, name)
+                self.assertEqual(kept, {key: item[key] for key in kept}, name)
+        self.assertEqual(after["first_last_train"][0]["time"], "06:00")
         for name in ("gates", "lifts", "escalators", "premium_lounges"):
             self.assertEqual(len(after[name]), len(before[name]), name)
             for item in after[name]:
@@ -252,6 +258,7 @@ class OutageTests(unittest.TestCase):
                 self.assertIsNone(item.get("status"), name)
         self.assertEqual(after["parking_charges"], {})
         self.assertNotIn('"Open"', response.text)
+        self.assertNotIn('"isOpen":true', response.text)
         self.assertNotIn("true", _last_copy_live_values("Z00"))
         # The parking counts have their own feed, which still works.
         self.assertEqual(after["parkings"][0]["read_at"], int(self.clock.now))
