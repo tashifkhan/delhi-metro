@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query
 
-from core.cdn import CATALOG, STATION, cdn
+from core.cdn import CATALOG, STATUS, cdn
 from schemas.station import StationDetail, StationSearchFilter, StationSearchResult
 from services.dmrc.station import get_station_detail, search_stations
 
@@ -49,7 +49,7 @@ async def search_stations_route(
     "/{station_code}",
     response_model=StationDetail,
     summary="Get station details",
-    dependencies=[cdn(STATION)],
+    dependencies=[cdn(STATUS)],
     description=(
         "Returns rich station details including geolocation, gates, lifts, "
         "platforms, facilities, and linked metro lines."

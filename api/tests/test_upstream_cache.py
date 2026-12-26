@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
 
 from clients.ncrtc import NCRTCClient
-from core import upstream_cache
+from core import freshness
 from core.analytics import AnalyticsMiddleware
 from core.errors import UpstreamApiError
 from core.http_client import LoopBoundClient
@@ -18,6 +19,7 @@ from schemas.map_asset import MapAsset, MapAssetType, MapFamily
 from services.dmrc import line, map_asset, station
 from services.nmrc import catalog as nmrc_catalog
 from services.nmrc.data import STATIONS
+from tests.data_age import Clock
 
 LINE = {
     "id": 1,
@@ -32,22 +34,9 @@ LINE = {
 }
 
 
-class Clock:
-    """Stands in for `monotonic` so tests don't wait for real TTLs."""
-
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
 class CacheTestCase(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        self.clock = Clock()
-        patcher = patch.object(upstream_cache, "monotonic", self.clock)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.clock = Clock(self)
 
 
 class UpstreamCacheTests(CacheTestCase):
@@ -114,6 +103,61 @@ class UpstreamCacheTests(CacheTestCase):
             self.assertEqual(raised.exception.status_code, 503)
         self.assertEqual(fetch.await_count, 1)
 
+    async def test_live_data_cannot_be_given_a_stale_period(self) -> None:
+        with self.assertRaises(ValueError):
+            UpstreamCache[int](ttl=60, live=True, stale_for=1)
+
+    async def test_live_value_is_an_error_once_it_expires(self) -> None:
+        cache = UpstreamCache[int](ttl=60, live=True)
+        fetch = AsyncMock(side_effect=[1, UpstreamApiError("down", 503)])
+        await cache.get(fetch)
+        self.clock.now += 60
+        with self.assertRaises(UpstreamApiError):
+            await cache.get(fetch)
+
+    async def test_age_counts_from_the_start_of_the_fetch(self) -> None:
+        cache = UpstreamCache[int](ttl=60, live=True)
+
+        async def slow() -> int:
+            self.clock.now += 25
+            return 1
+
+        with freshness.track() as parts:
+            await cache.get(slow)
+        self.assertEqual(parts.expires_at - self.clock.now, 35)
+
+    async def test_value_is_as_old_as_the_oldest_live_part_inside_it(self) -> None:
+        inner = UpstreamCache[int](ttl=60, live=True)
+        outer = UpstreamCache[int](ttl=300, live=True)
+        await inner.get(AsyncMock(return_value=1))
+        self.clock.now += 50
+
+        async def fetch() -> int:
+            return await inner.get(AsyncMock(return_value=2))
+
+        self.assertEqual(await outer.get(fetch), 1)
+        self.clock.now += 11
+        self.assertEqual(await outer.get(fetch), 2)
+
+    async def test_incomplete_value_is_returned_to_all_but_not_kept(self) -> None:
+        cache = UpstreamCache[int](ttl=60)
+
+        async def partial() -> int:
+            await asyncio.sleep(0)
+            freshness.do_not_store()
+            return 1
+
+        async def request() -> bool:
+            with freshness.track() as parts:
+                self.assertEqual(await cache.get(fetch), 1)
+            return parts.storable
+
+        fetch = AsyncMock(side_effect=partial)
+        self.assertEqual(await asyncio.gather(request(), request()), [False, False])
+        fetch.assert_awaited_once()
+        await request()
+        self.assertEqual(fetch.await_count, 2)
+
     async def test_size_is_bounded_and_keeps_recent_keys(self) -> None:
         cache = UpstreamCache[int](ttl=60, maxsize=2)
         for key in ("a", "b", "a", "c"):
@@ -148,7 +192,38 @@ class EventLoopTests(unittest.TestCase):
             stopped.run_until_complete(asyncio.gather(*left, return_exceptions=True))
             stopped.close()
 
-    def test_contended_ncrtc_locks_survive_a_new_loop(self) -> None:
+    def _finish_older_fetch_last(self, outcome: int | Exception) -> None:
+        """Start a fetch on one loop, finish a newer one on another, then it."""
+
+        cache = UpstreamCache[int](ttl=60)
+        release = asyncio.Event()
+
+        async def older() -> int:
+            await release.wait()
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        first, second = asyncio.new_event_loop(), asyncio.new_event_loop()
+        self.addCleanup(first.close)
+        self.addCleanup(second.close)
+        waiting = first.create_task(cache.get(older))
+        first.run_until_complete(asyncio.sleep(0.01))
+        newer = AsyncMock(return_value=2)
+        self.assertEqual(second.run_until_complete(cache.get(newer)), 2)
+
+        release.set()
+        self.assertEqual(first.run_until_complete(waiting), 2)
+        unused = AsyncMock(return_value=3)
+        self.assertEqual(second.run_until_complete(cache.read(unused)), (2, False))
+
+    def test_older_fetch_never_replaces_a_newer_one(self) -> None:
+        self._finish_older_fetch_last(1)
+
+    def test_older_failure_never_replaces_a_newer_value(self) -> None:
+        self._finish_older_fetch_last(UpstreamApiError("timed out"))
+
+    def test_ncrtc_reads_survive_a_new_loop(self) -> None:
         client = NCRTCClient()
         original = httpx.AsyncClient
 
@@ -157,9 +232,7 @@ class EventLoopTests(unittest.TestCase):
             return httpx.Response(200, json=[1])
 
         async def contend() -> None:
-            await asyncio.gather(
-                *(client.get("/x", list, ttl=0) for _ in range(3))
-            )
+            await asyncio.gather(*(client.get("/x", list, ttl=0) for _ in range(3)))
 
         with patch(
             "clients.ncrtc.httpx.AsyncClient",
@@ -170,28 +243,40 @@ class EventLoopTests(unittest.TestCase):
             asyncio.run(contend())
             asyncio.run(contend())
 
-    def test_http_client_is_rebuilt_on_a_new_loop(self) -> None:
+    def test_loops_in_two_threads_keep_their_own_http_client(self) -> None:
         class Client(LoopBoundClient):
             def _build_client(self) -> httpx.AsyncClient:
-                return httpx.AsyncClient(verify=False)
+                return httpx.AsyncClient(
+                    transport=httpx.MockTransport(lambda _: httpx.Response(200))
+                )
 
         client = Client()
+        first_has_client = threading.Event()
+        second_is_done = threading.Event()
+        results: list[object] = []
 
-        async def twice() -> httpx.AsyncClient:
-            first = await client._get_client()
-            self.assertIs(first, await client._get_client())
-            return first
+        async def first() -> None:
+            mine = await client._get_client()
+            first_has_client.set()
+            await asyncio.to_thread(second_is_done.wait, 5)
+            results.append((await mine.get("https://example.test")).status_code)
+            results.append(mine is await client._get_client())
+            await client.close()
 
-        self.assertIsNot(asyncio.run(twice()), asyncio.run(twice()))
+        async def second() -> None:
+            await client._get_client()
+            await client.close()
+
+        thread = threading.Thread(target=asyncio.run, args=(first(),))
+        thread.start()
+        first_has_client.wait(5)
+        asyncio.run(second())
+        second_is_done.set()
+        thread.join(5)
+        self.assertEqual(results, [200, True])
 
 
 class DmrcCatalogTests(CacheTestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        for cache in (line._lines, station._line_stations, station._catalog):
-            cache.clear()
-            self.addCleanup(cache.clear)
-
     async def test_station_list_fills_the_line_caches(self) -> None:
         item = {
             "id": 5,
@@ -213,15 +298,6 @@ class DmrcCatalogTests(CacheTestCase):
 
         self.assertEqual(stations[0].metro_lines[0].line_code, "LN1")
         self.assertEqual(request.await_count, 2)
-
-    async def test_line_status_is_refetched_every_minute(self) -> None:
-        delayed = {**LINE, "status": "Delayed"}
-        with patch.object(
-            line.dmrc_client, "get_json_list", AsyncMock(side_effect=[[LINE], [delayed]])
-        ):
-            await line.list_lines()
-            self.clock.now += 61
-            self.assertEqual((await line.list_lines())[0].status, "Delayed")
 
     async def test_large_maps_are_not_held_in_memory(self) -> None:
         def asset(name: str) -> MapAsset:
@@ -250,8 +326,6 @@ class DmrcCatalogTests(CacheTestCase):
 
 class NmrcCatalogTests(CacheTestCase):
     async def test_outage_uses_checked_in_names_and_waits_before_retrying(self) -> None:
-        nmrc_catalog._stations.clear()
-        self.addCleanup(nmrc_catalog._stations.clear)
         with patch.object(
             nmrc_catalog.nmrc_client,
             "get_text",
@@ -291,6 +365,28 @@ class SpanExportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             await self._send([httpx.RemoteProtocolError("closed"), None]), 2
         )
+
+    async def test_retry_leaves_the_shared_client_open_for_other_spans(self) -> None:
+        middleware = AnalyticsMiddleware(None, api="test", wait=True)
+        middleware.url = "https://otlp.example/v1/traces"
+        replies = iter([httpx.ReadError("reset"), None])
+
+        def respond(_: httpx.Request) -> httpx.Response:
+            if (outcome := next(replies)) is not None:
+                raise outcome
+            return httpx.Response(200)
+
+        with patch.object(
+            middleware.http,
+            "_build_client",
+            side_effect=lambda: httpx.AsyncClient(
+                transport=httpx.MockTransport(respond)
+            ),
+        ):
+            shared = await middleware.http._get_client()
+            await middleware._send({})
+            self.assertFalse(shared.is_closed)
+            await middleware.http.close()
 
     async def test_timeout_is_not_retried(self) -> None:
         self.assertEqual(await self._send([httpx.ReadTimeout("slow"), None]), 1)

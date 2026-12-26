@@ -29,8 +29,8 @@ clients/       upstream HTTP clients: dmrc (passenger API), frontend (static
                assets), sarthi (journey API), nmrc (public website)
 schemas/       pydantic models shared by both networks: common, line, station,
                journey, notification, map_asset, sarthi, planner
-core/          config, errors, validation helpers, station crosswalk, CDN
-               lifetimes (cdn) and the shared upstream cache (upstream_cache)
+core/          config, errors, validation helpers, station crosswalk, age limits
+               (freshness), CDN policies (cdn) and the upstream cache
 scripts/       standalone research/probe and catalog-generation scripts
 data/          generated legacy/Sarthi station ID and slug crosswalk
 tests/         unittest suite, runnable with `python -m unittest discover -s tests`
@@ -182,27 +182,29 @@ Environment variables (optional):
 
 ## Caching
 
-Two layers, both safe to lose:
-
-- **CDN.** `core/cdn.py` lists how long Vercel may keep each kind of response.
-  Errors, fallback plans and stale NCRTC answers are never kept. A cached answer
-  doesn't reach the function, so request analytics don't count it.
-- **Process.** `core/upstream_cache.py` holds the DMRC catalog, map list, NMRC
-  pages and combined journey plans. It makes one upstream request per key at a
-  time and serves the last good copy for a while if the operator fails.
+A stale fare, live status, parking count or alert is worse than an error. Each of
+those has one age limit in `core/freshness.py`, counted from when the operator was
+asked. The process and Vercel's CDN share it, and neither serves it any later.
 
 | Data | Oldest a passenger can see | If the operator is down |
 | --- | --- | --- |
-| DMRC line status | 6 minutes | 16 minutes, then an error |
-| DMRC station pages, with lift status | 15 minutes | about an hour |
-| DMRC stations on a line | 20 minutes | about a day |
-| Notices | 15 minutes for DMRC, 30 for the others | up to 2 days |
-| v1 fares, first and last trains | 5 minutes | not kept |
-| v2 plan within a network | 1 minute | not kept |
-| v2 plan across networks | 6 minutes | not kept |
-| NCRTC trains and parking | 1 minute | not kept by the CDN |
-| Parking counts on an NCRTC station page | 2 minutes | not kept by the CDN |
-| Station search and names | a day, 2 for NCRTC | about 2 days |
+| DMRC line, station and lift status, and v1 routes and fares | 2 minutes | error |
+| NCRTC lifts and gates | 2 minutes | error |
+| NCRTC trains and parking counts | 1 minute | error |
+| Notices | 5 minutes | the feeds that still work, or an error |
+| v2 plan | 1 minute, with Noida and NCRTC fares up to 5 | a fallback plan if there is one, or an error |
+| Station search and names | about a day, 2 for NCRTC | the last copy |
+
+- **Process.** `core/upstream_cache.py` makes one upstream request per key at a
+  time. After a failure it waits 30 seconds by default before asking again, so
+  requests during an outage fail fast.
+- **CDN.** A route declares a policy from `core/cdn.py`. Caches report the age of
+  what they return, and `CdnMiddleware` gives Vercel only the time that is left.
+  Errors, and answers with a missing, stale or fallback part, get `no-store`. A v2
+  plan for "now" also ends when the smart-card price or the day changes.
+
+An answer served by the CDN doesn't reach the function, so request analytics don't
+count it.
 
 ## Station ID crosswalk
 
@@ -241,8 +243,10 @@ apply the provisional express stops and Duhai Depot spur separately.
 
 The live endpoints are `/stations/{code}/next-trains`, `/trains/live`, and
 `/parking`. They return `{data, stale, fetched_at}`. Availability refreshes
-at most once a minute per resource and process. A failed refresh retains the
-last good payload and its original timestamp. Static catalog responses keep
+at most once a minute per resource and process. If a refresh fails they return
+an error, so `stale` is always false there. Static feeds, such as the station
+list and `/help`, keep the last good payload and mark it `stale` with its
+original timestamp. Static catalog responses keep
 their shared schemas and include freshness on the NCRTC records. The static
 `/help` feed provides contacts, FAQs, and found items. Station
 lists also expose `X-NCRTC-Stale` and `X-NCRTC-Fetched-At` for empty results.

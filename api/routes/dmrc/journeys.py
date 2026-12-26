@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from core.cdn import FARE, cdn
+from core.cdn import STATUS, cdn
 from schemas.journey import (
     FirstLastTrainResponse,
     JourneyFareWithRoute,
@@ -19,7 +19,7 @@ from services.dmrc.journey import (
 )
 
 router = APIRouter(
-    prefix="/journeys", tags=["journeys"], dependencies=[cdn(FARE)]
+    prefix="/journeys", tags=["journeys"], dependencies=[cdn(STATUS)]
 )
 
 FromStation = Annotated[

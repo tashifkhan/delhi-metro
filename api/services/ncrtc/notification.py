@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from clients.ncrtc import ROOT, ncrtc_client
 from core.errors import ApiRequestError, UpstreamApiError
+from core.freshness import NOTICE_SECONDS
 from schemas.common import AssetImage
 from schemas.notification import NCRTCPassengerNotification, PassengerNotificationDetail
 from services.ncrtc.catalog import JOURNEY
@@ -37,7 +38,12 @@ async def _notices():
     paths = ("web/notifications", "app-banners", "statics/news")
     snapshots = await asyncio.gather(
         *(
-            ncrtc_client.get(f"{JOURNEY}/{path}", _notice_list.validate_python, ttl=900)
+            ncrtc_client.get(
+                f"{JOURNEY}/{path}",
+                _notice_list.validate_python,
+                live=True,
+                ttl=NOTICE_SECONDS,
+            )
             for path in paths
         ),
         return_exceptions=True,

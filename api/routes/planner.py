@@ -3,9 +3,9 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query
 
-from core.cdn import PLAN
+from core.cdn import PLAN, cdn
 from schemas.journey import RouteStrategy
 from schemas.planner import JourneySource, MetroNetwork, PlannedJourney
 from services.planner import plan_journey
@@ -17,6 +17,7 @@ router = APIRouter(prefix="/journeys", tags=["planner"])
     "/plan",
     response_model=PlannedJourney,
     summary="Plan a journey",
+    dependencies=[cdn(PLAN)],
     description=(
         "Plans one Metro journey and returns a single normalized payload. The "
         "Delhi Metro Sarthi planner answers by default and adds platform, "
@@ -30,7 +31,6 @@ router = APIRouter(prefix="/journeys", tags=["planner"])
     ),
 )
 async def plan_journey_route(
-    response: Response,
     from_station_code: Annotated[
         str,
         Query(
@@ -91,7 +91,7 @@ async def plan_journey_route(
 ) -> PlannedJourney:
     """Plan one journey through the preferred available upstream."""
 
-    plan = await plan_journey(
+    return await plan_journey(
         from_station_code=from_station_code,
         to_station_code=to_station_code,
         strategy=strategy,
@@ -100,8 +100,3 @@ async def plan_journey_route(
         source=source,
         network=network,
     )
-    # A fallback plan is a one-off answer to a failure. The next caller should
-    # get to try the preferred upstream again.
-    if plan.fallback_reason is None:
-        response.headers["Cache-Control"] = PLAN
-    return plan
