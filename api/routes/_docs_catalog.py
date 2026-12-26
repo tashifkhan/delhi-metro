@@ -98,7 +98,8 @@ def _map_endpoints(
             f"{base}/{{family}}/download",
             "The operator's own file",
             "On dmrc-rest-api.vercel.app this answers 307 with the operator's URL for the file. "
-            "On ncr-metro.tashif.codes the proxy follows that for you and answers 200 with the file.",
+            "On ncr-metro.tashif.codes the proxy follows that for you and answers 200 with the file. "
+            "Opening the vercel.app link in a browser goes to ncr-metro.tashif.codes first, so you get the file there too.",
             (family,),
             (file_format,),
             opens_file=True,
