@@ -16,7 +16,7 @@ import { OperatorMark } from '../components/OperatorMark';
 import { LineGlyph, lineGlyph, lineSubtitle, lineTitle, terminalName } from '../components/LineGlyph';
 import { useAppTheme } from '../theme/ThemeContext';
 import { NETWORK_NAMES, OPERATORS } from '../network';
-import { isLineNormal } from '../utils/lineStatus';
+import { serviceNow } from '../utils/lineStatus';
 import type { MetroLine, MetroNetwork } from '../types';
 import type { NetworkStackParamList } from '../navigation/types';
 import { spacing, shape, emphasis } from '../theme';
@@ -25,7 +25,26 @@ type Nav = NativeStackNavigationProp<NetworkStackParamList, 'Network'>;
 
 const NETWORK_ORDER: MetroNetwork[] = OPERATORS;
 
-function LineRow({ line, first, last }: { line: MetroLine; first: boolean; last: boolean }) {
+/** What the row says about service. `unknown` when the status is a saved copy. */
+type RowStatus = 'normal' | 'disrupted' | 'unknown' | 'checking';
+
+const STATUS_TEXT = {
+  normal: 'Running normally',
+  unknown: 'Current status not available',
+  checking: 'Checking status…',
+};
+
+function LineRow({
+  line,
+  status,
+  first,
+  last,
+}: {
+  line: MetroLine;
+  status: RowStatus;
+  first: boolean;
+  last: boolean;
+}) {
   const navigation = useNavigation<Nav>();
   const theme = useTheme();
   const { semantic, fills, look } = useAppTheme();
@@ -33,7 +52,8 @@ function LineRow({ line, first, last }: { line: MetroLine; first: boolean; last:
   const outer = look.radius.hero;
   const inner = look.style === 'material' ? shape.sm : 0;
 
-  const disrupted = !isLineNormal(line.status);
+  const disrupted = status === 'disrupted';
+  const statusText = disrupted ? line.status : STATUS_TEXT[status];
   const title = lineTitle(line);
   const subtitle = lineSubtitle(line);
   const from = terminalName(line.start_station);
@@ -49,7 +69,7 @@ function LineRow({ line, first, last }: { line: MetroLine; first: boolean; last:
           lineColor: line.primary_color_code,
         })
       }
-      accessibilityLabel={`${title}, ${from} to ${to}, ${disrupted ? line.status : 'running normally'}`}
+      accessibilityLabel={`${title}, ${from} to ${to}, ${statusText}`}
       style={
         look.style === 'material'
           ? [
@@ -94,7 +114,13 @@ function LineRow({ line, first, last }: { line: MetroLine; first: boolean; last:
             <View
               style={[
                 styles.statusDot,
-                { backgroundColor: disrupted ? semantic.warning : semantic.success },
+                {
+                  backgroundColor: disrupted
+                    ? semantic.warning
+                    : status === 'normal'
+                      ? semantic.success
+                      : theme.colors.outline,
+                },
               ]}
             />
             <Text
@@ -102,7 +128,7 @@ function LineRow({ line, first, last }: { line: MetroLine; first: boolean; last:
               numberOfLines={1}
               style={{ color: disrupted ? semantic.onWarningContainer : theme.colors.onSurfaceVariant }}
             >
-              {disrupted ? line.status : 'Running normally'}
+              {statusText}
             </Text>
           </View>
         </View>
@@ -114,8 +140,8 @@ function LineRow({ line, first, last }: { line: MetroLine; first: boolean; last:
 
 export function MetroLinesScreen() {
   const haptics = useHaptics();
-  const { data, isLoading, isError, isOfflineCopy, refetch, isRefetching } =
-    useMetroLinesQuery();
+  const linesQuery = useMetroLinesQuery();
+  const { data, isLoading, isError, refetch, isRefetching } = linesQuery;
   const theme = useTheme();
   const { look, fills } = useAppTheme();
   const isDesktop = useIsDesktop();
@@ -135,9 +161,12 @@ export function MetroLinesScreen() {
   }
 
   const total = groups.reduce((sum, group) => sum + group.lines.length, 0);
-  const disrupted = (data ?? []).filter(
-    (line) => !isLineNormal(line.status),
-  ).length;
+  const service = serviceNow(linesQuery, OPERATORS, NETWORK_NAMES);
+  const disrupted = service.disrupted.length;
+  const statusOf = (line: MetroLine): RowStatus => {
+    if (!service.isCurrent(line)) return service.checking ? 'checking' : 'unknown';
+    return service.disrupted.includes(line) ? 'disrupted' : 'normal';
+  };
 
   return (
     <ScrollView
@@ -153,16 +182,16 @@ export function MetroLinesScreen() {
         />
       }
     >
-      {isOfflineCopy ? (
-        <OfflineNote message="Saved lines. Service status may be out of date." />
-      ) : null}
+      {service.gap && !service.checking ? <OfflineNote message={service.gap} /> : null}
 
       <View style={styles.head}>
         <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant }}>
-          {total} lines,{' '}
-          {disrupted === 0
-            ? 'all running normally'
-            : `${disrupted} with ${disrupted === 1 ? 'a disruption' : 'disruptions'}`}
+          {total} lines
+          {disrupted > 0
+            ? `, ${disrupted} with ${disrupted === 1 ? 'a disruption' : 'disruptions'}`
+            : service.gap
+              ? ''
+              : ', all running normally'}
         </Text>
       </View>
 
@@ -195,6 +224,7 @@ export function MetroLinesScreen() {
               <View key={`${group.network}-${line.id}`} style={isDesktop ? styles.gridCell : undefined}>
                 <LineRow
                   line={line}
+                  status={statusOf(line)}
                   first={isDesktop || index === 0}
                   last={isDesktop || index === group.lines.length - 1}
                 />
