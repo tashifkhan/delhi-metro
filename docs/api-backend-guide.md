@@ -383,7 +383,7 @@ Sarthi is never retried on its own. It reports bad station codes, bad strategies
 - per leg are `line_color`, `direction`, `platform_name`, `towards_station`, `distance_km`, `start_time`, `end_time`
 - per station is `status`
 
-Per leg `start_time` and `end_time` follow the upstream server clock, not your requested future `journey_time`. Treat them as indicative.
+Sarthi starts every leg at its own current time, so the API works out `start_time` and `end_time` itself: from your `journey_time` or now, adding each ride and change in turn.
 
 `exclude_airport_line` in the response tells you whether exclusion was actually applied, not what you asked for. A DMRC fallback plan always reports `false`.
 

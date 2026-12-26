@@ -35,7 +35,8 @@ _notice_list = TypeAdapter(list[Notice])
 
 
 async def _notices():
-    paths = ("web/notifications", "app-banners", "statics/news")
+    # `statics/news` is gone. It has answered 404 since at least December 2026.
+    paths = ("web/notifications", "app-banners")
     snapshots = await asyncio.gather(
         *(
             ncrtc_client.get(
