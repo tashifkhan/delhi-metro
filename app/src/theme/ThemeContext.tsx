@@ -201,15 +201,28 @@ interface AppTheme {
   fills: SurfaceFills;
   /** Corners, edges and figure type for the chosen style. */
   look: Look;
-  settings: AppSettings;
-  updateSettings: (patch: Partial<AppSettings>) => void;
-  /** False until stored settings have been read, to avoid a theme flash. */
-  settingsLoaded: boolean;
   /** Whether this device can source colors from the wallpaper. */
   dynamicAvailable: boolean;
   animationStyle: AnimationStyle;
   reduceMotionEnabled: boolean;
 }
+
+interface SettingsApi {
+  settings: AppSettings;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  /** False until stored settings have been read, to avoid a theme flash. */
+  settingsLoaded: boolean;
+}
+
+/**
+ * Apart from the theme on purpose. Nearly every component reads the theme, so
+ * a switch that changes no colours shouldn't redraw all of them.
+ */
+const SettingsContext = createContext<SettingsApi>({
+  settings: DEFAULT_SETTINGS,
+  updateSettings: () => {},
+  settingsLoaded: false,
+});
 
 const ThemeContext = createContext<AppTheme>({
   paperTheme: paperLightTheme,
@@ -218,9 +231,6 @@ const ThemeContext = createContext<AppTheme>({
   semantic: lightScheme,
   fills: createFills(paperLightTheme, false),
   look: LOOKS.studio,
-  settings: DEFAULT_SETTINGS,
-  updateSettings: () => {},
-  settingsLoaded: false,
   dynamicAvailable: systemColorsAvailable,
   animationStyle: 'slide',
   reduceMotionEnabled: false,
@@ -295,16 +305,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const value = useMemo<AppTheme>(() => {
-    const isDark =
-      settings.themeMode === 'system'
-        ? systemScheme === 'dark'
-        : settings.themeMode === 'dark';
+  const { themeMode, uiStyle, paletteId, amoledDark, highContrast, studioColor } = settings;
+  const animationStyle = animationPreference(settings.animationStyle, reduceMotionEnabled).style;
 
-    const look = LOOKS[settings.uiStyle];
+  const theme = useMemo<AppTheme>(() => {
+    const isDark = themeMode === 'system' ? systemScheme === 'dark' : themeMode === 'dark';
+
+    const look = LOOKS[uiStyle];
     let scheme: Partial<MD3Theme['colors']>;
-    if (settings.uiStyle === 'material') {
-      const palette = paletteFromId(settings.paletteId);
+    if (uiStyle === 'material') {
+      const palette = paletteFromId(paletteId);
 
       // Wallpaper mode keeps the tonal surfaces Material You generates. Forcing
       // them to black here would make the AMOLED setting a no-op in this mode —
@@ -316,20 +326,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             : systemColors.light
           : buildScheme(palette, isDark);
 
-      if (isDark && settings.amoledDark) {
+      if (isDark && amoledDark) {
         scheme = toAmoled(scheme);
       }
-      if (settings.highContrast) {
+      if (highContrast) {
         scheme = toHighContrast(scheme, isDark);
       }
     } else {
       // Studio and Plain are fixed palettes; AMOLED, high contrast and the
       // Material palettes don't apply to them.
-      scheme = buildStudioScheme(settings.uiStyle, studioComboFromId(settings.studioColor), isDark);
+      scheme = buildStudioScheme(uiStyle, studioComboFromId(studioColor), isDark);
     }
 
     const activeTheme = { ...createPaperTheme(isDark, scheme), roundness: look.paperRoundness };
-    const animationStyle = animationPreference(settings.animationStyle, reduceMotionEnabled).style;
     activeTheme.animation = { ...activeTheme.animation, scale: animationStyle === 'none' ? 0 : 1 };
 
     // adaptNavigationTheme wants both, so pair the active theme with a plain
@@ -347,13 +356,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       isDark,
       semantic: isDark ? darkScheme : lightScheme,
       fills:
-        settings.uiStyle === 'material'
+        uiStyle === 'material'
           ? createFills(activeTheme, isDark)
-          : createFlatFills(activeTheme, isDark, settings.uiStyle === 'plain'),
+          : createFlatFills(activeTheme, isDark, uiStyle === 'plain'),
       look,
-      settings,
-      updateSettings,
-      settingsLoaded,
       dynamicAvailable: systemColorsAvailable,
       animationStyle,
       reduceMotionEnabled,
@@ -361,13 +367,30 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [
     systemColors,
     systemScheme,
-    settings,
-    settingsLoaded,
-    updateSettings,
+    themeMode,
+    uiStyle,
+    paletteId,
+    amoledDark,
+    highContrast,
+    studioColor,
+    animationStyle,
     reduceMotionEnabled,
   ]);
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  const settingsApi = useMemo<SettingsApi>(
+    () => ({ settings, updateSettings, settingsLoaded }),
+    [settings, updateSettings, settingsLoaded],
+  );
+
+  return (
+    <SettingsContext.Provider value={settingsApi}>
+      <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>
+    </SettingsContext.Provider>
+  );
+}
+
+export function useSettings() {
+  return useContext(SettingsContext);
 }
 
 export function useAppTheme() {

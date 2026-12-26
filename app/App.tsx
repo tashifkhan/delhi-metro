@@ -10,7 +10,7 @@ import { queryClient } from './src/api/queryClient';
 import { GestureRoot } from './src/components/GestureRoot';
 import { DIProvider } from './src/di/DIContext';
 import { createServiceContainer } from './src/di/container';
-import { ThemeProvider, useAppTheme, useFocusRing, useBrowserChrome } from './src/theme';
+import { ThemeProvider, useAppTheme, useBrowserChrome, useFocusRing, useSettings } from './src/theme';
 import { SavedProvider } from './src/saved/SavedContext';
 import { OfflinePackProvider } from './src/offline/OfflinePackContext';
 import { QuickActionsBridge } from './src/saved/QuickActionsBridge';
@@ -62,7 +62,8 @@ function Onboarding() {
 }
 
 function AppInner() {
-  const { paperTheme, navTheme, isDark, settingsLoaded, settings } = useAppTheme();
+  const { paperTheme, navTheme, isDark } = useAppTheme();
+  const { settings, settingsLoaded } = useSettings();
   const onboarding = settingsLoaded && !settings.onboarded && Platform.OS !== 'web';
 
   useFocusRing(paperTheme.colors.primary);

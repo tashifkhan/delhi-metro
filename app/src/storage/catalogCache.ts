@@ -1,5 +1,3 @@
-import type { Query } from '@tanstack/react-query';
-
 import { offlineStore } from './offlineStore';
 import { fromPack } from '../offline/reader';
 import type { PackSelectors } from '../offline/bundle';
@@ -23,16 +21,30 @@ import type { MapAssetByFormatResponse } from '../types/maps';
  */
 export interface Cached<T> {
   data: T;
+  /** When the network gave this answer. */
   savedAt: number;
-  /** True when this answer came from storage because the network failed. */
+  /** True when the network failed and this is an earlier answer. */
   fromCache: boolean;
+}
+
+/**
+ * What to show after a refresh failed: the newer of the answer on screen and
+ * the one in storage, marked as a saved copy from when it was fetched. The one
+ * on screen can be newer when its copy couldn't be written.
+ */
+export function savedCopy<T>(
+  shown: Cached<T> | undefined,
+  stored: { data: T; savedAt: number } | null,
+): Cached<T> | null {
+  const newest = shown && (!stored || shown.savedAt >= stored.savedAt) ? shown : stored;
+  return newest && { data: newest.data, savedAt: newest.savedAt, fromCache: true };
 }
 
 /**
  * A stored copy is shown immediately and stays stale, so the next focus or
  * reconnect refetches it. A live response keeps the normal five-minute window.
  */
-export function catalogStaleTime<T>(query: Query<Cached<T>, Error, Cached<T>>): number {
+export function catalogStaleTime(query: { state: { data?: { fromCache: boolean } } }): number {
   return query.state.data?.fromCache ? 0 : 5 * 60_000;
 }
 
@@ -53,20 +65,9 @@ async function readThrough<T>(
     }
     return { data, savedAt, fromCache: false };
   } catch (error) {
-    // A failed refresh must not replace a live copy with the stored one: that
-    // would stamp the screen as offline while the newer data is still in
-    // memory. The stored document only stands in when there is nothing else.
-    if (shown && !shown.fromCache) return shown;
-
-    let stored: { payload: T; savedAt: number } | null = null;
-    try {
-      stored = await offlineStore.get<T>(key);
-    } catch {
-      stored = null;
-    }
-    if (stored) {
-      return { data: stored.payload, savedAt: stored.savedAt, fromCache: true };
-    }
+    const stored = await offlineStore.get<T>(key).catch(() => null);
+    const copy = savedCopy(shown, stored && { data: stored.payload, savedAt: stored.savedAt });
+    if (copy) return copy;
     const packed = pack ? await fromPack(pack).catch(() => null) : null;
     if (packed) {
       return { data: packed.payload, savedAt: packed.savedAt, fromCache: true };

@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import { catalogCache, type Cached } from '../storage/catalogCache';
+import { catalogCache, savedCopy, type Cached } from '../storage/catalogCache';
 import { asSearchResult, toStoredStation } from '../storage/stationCatalog';
 import { popularRoutesRepository } from '../storage/popularRoutesRepository';
 import { stationSearchCacheRepository } from '../storage/stationSearchCacheRepository';
@@ -45,6 +45,36 @@ export interface PlanJourneyRequest {
   scope?: JourneyScope;
 }
 
+/** Each operator's lines are fetched on their own, so each has its own age. */
+export interface CachedLines extends Cached<MetroLine[]> {
+  /** An operator that gave no answer, live or saved, is missing here. */
+  parts: Partial<Record<MetroNetwork, Omit<Cached<unknown>, 'data'>>>;
+}
+
+/** The operators' lines as one list, as old as its oldest part. */
+function mergeLines(answers: [MetroNetwork, Cached<MetroLine[]> | null][]): CachedLines {
+  const data: MetroLine[] = [];
+  const parts: CachedLines['parts'] = {};
+  for (const [network, answer] of answers) {
+    if (!answer) continue;
+    data.push(...answer.data.map((line) => ({ ...line, network })));
+    parts[network] = { savedAt: answer.savedAt, fromCache: answer.fromCache };
+  }
+  const known = Object.values(parts);
+  return {
+    data,
+    parts,
+    savedAt: Math.min(Date.now(), ...known.map((part) => part.savedAt)),
+    fromCache: known.some((part) => part.fromCache),
+  };
+}
+
+export interface StationCatalog {
+  stations: StationSearchResult[];
+  /** False when any operator couldn't be reached, so its part is a saved copy or missing. */
+  live: boolean;
+}
+
 /** A stored document, marked as an offline copy. `null` when nothing is stored. */
 function asCached<T>(
   document: { payload: T; savedAt: number } | null,
@@ -60,22 +90,16 @@ export class DmrcService {
     return `${API_V1}/${network}`;
   }
 
-  /** Both networks' stored line lists, merged the same way a live fetch merges them. */
-  async getCachedLines(): Promise<Cached<MetroLine[]> | null> {
-    const order: MetroNetwork[] = OPERATORS;
+  /** Every operator's stored lines, merged the same way a live fetch merges them. */
+  async getCachedLines(): Promise<CachedLines | null> {
     const stored = await Promise.all(
-      order.map((network) => catalogCache.readLines(network)),
+      OPERATORS.map(async (network): Promise<[MetroNetwork, Cached<MetroLine[]> | null]> => [
+        network,
+        asCached(await catalogCache.readLines(network)),
+      ]),
     );
-
-    const lines: MetroLine[] = [];
-    let savedAt = 0;
-    for (const [index, document] of stored.entries()) {
-      if (!document) continue;
-      lines.push(...document.payload.map((line) => ({ ...line, network: order[index] })));
-      savedAt = Math.max(savedAt, document.savedAt);
-    }
-    if (lines.length === 0) return null;
-    return { data: lines, savedAt, fromCache: true };
+    const merged = mergeLines(stored);
+    return merged.data.length > 0 ? merged : null;
   }
 
   getLines(
@@ -96,38 +120,24 @@ export class DmrcService {
    * lines, matching how station search behaves. A stored copy stands in for
    * whichever operator cannot be reached.
    */
-  async getAllLinesAcrossNetworks(
-    shown?: Cached<MetroLine[]>,
-  ): Promise<Cached<MetroLine[]>> {
-    const order: MetroNetwork[] = OPERATORS;
+  async getAllLinesAcrossNetworks(shown?: CachedLines): Promise<CachedLines> {
     const results = await Promise.allSettled(
-      order.map((network) => {
-        const half = shown?.data.filter((line) => line.network === network);
-        const current =
-          shown && !shown.fromCache && half && half.length > 0
-            ? { data: half, savedAt: shown.savedAt, fromCache: false }
-            : undefined;
-        return this.getLines(network, current);
+      OPERATORS.map((network) => {
+        const part = shown?.parts[network];
+        return this.getLines(
+          network,
+          part && { ...part, data: shown.data.filter((line) => line.network === network) },
+        );
       }),
     );
 
-    const lines: MetroLine[] = [];
-    let fromCache = false;
-    let savedAt = 0;
-    for (const [index, result] of results.entries()) {
-      if (result.status === 'fulfilled') {
-        lines.push(
-          ...result.value.data.map((line) => ({ ...line, network: order[index] })),
-        );
-        fromCache = fromCache || result.value.fromCache;
-        savedAt = Math.max(savedAt, result.value.savedAt);
-      }
-    }
-
-    if (lines.length === 0 && results[0].status === 'rejected') {
+    const merged = mergeLines(
+      results.map((result, index) => [OPERATORS[index], result.status === 'fulfilled' ? result.value : null]),
+    );
+    if (merged.data.length === 0 && results[0].status === 'rejected') {
       throw results[0].reason;
     }
-    return { data: lines, savedAt, fromCache };
+    return merged;
   }
 
   getCachedNotifications(
@@ -185,28 +195,38 @@ export class DmrcService {
     );
   }
 
-  getCachedStations(network: MetroNetwork = 'dmrc'): Promise<StationSearchResult[] | null> {
-    return stationSearchCacheRepository.getStations(network);
+  /** Every operator's stored stations, merged as a live fetch merges them. Null when none are stored. */
+  async getCachedStations(): Promise<StationSearchResult[] | null> {
+    const stored = await Promise.all(
+      OPERATORS.map(async (network) => {
+        const stations = await stationSearchCacheRepository.getStations(network);
+        return (stations ?? []).map((station) => ({ ...station, network }));
+      }),
+    );
+    const stations = stored.flat();
+    return stations.length > 0 ? stations : null;
   }
 
-  async getAllStationsAndRefreshCache(
-    network: MetroNetwork = 'dmrc',
-  ): Promise<StationSearchResult[]> {
-    const cachedStations = await stationSearchCacheRepository.getStations(network);
-
+  private async getAllStationsAndRefreshCache(
+    network: MetroNetwork,
+    shown: StationSearchResult[] = [],
+  ): Promise<StationCatalog> {
     try {
       const stations = await this.searchStations('', network);
       const stored = stations.map(toStoredStation);
-      await stationSearchCacheRepository.saveStations(stations, network);
+      // A failed write must not turn a good list into an old one.
+      await stationSearchCacheRepository.saveStations(stations, network).catch(() => undefined);
       // The stored copy drops the facility lists, which no search screen
       // renders. Returning that shape keeps memory in line with the disk.
-      return stored.map(asSearchResult);
+      return { stations: stored.map(asSearchResult), live: true };
     } catch (error) {
-      if (cachedStations) {
-        return cachedStations;
-      }
+      // The list in memory was fetched live or read from storage, so only
+      // another browser tab could have stored a newer one.
+      if (shown.length > 0) return { stations: shown, live: false };
+      const cachedStations = await stationSearchCacheRepository.getStations(network).catch(() => null);
+      if (cachedStations) return { stations: cachedStations, live: false };
       const packed = await fromPack((pack) => pack.stations(network)).catch(() => null);
-      if (packed) return packed.payload;
+      if (packed) return { stations: packed.payload, live: false };
       throw error;
     }
   }
@@ -218,18 +238,23 @@ export class DmrcService {
    * selected network. The two catalogs are fetched independently, so one
    * operator being down still leaves the other searchable.
    */
-  async getAllStationsAcrossNetworks(): Promise<StationSearchResult[]> {
+  async getAllStationsAcrossNetworks(shown?: StationCatalog): Promise<StationCatalog> {
     const order: MetroNetwork[] = OPERATORS;
 
     const results = await Promise.allSettled(
-      order.map((network) => this.getAllStationsAndRefreshCache(network)),
+      order.map((network) =>
+        this.getAllStationsAndRefreshCache(
+          network,
+          shown?.stations.filter((station) => station.network === network),
+        ),
+      ),
     );
 
     const stations: StationSearchResult[] = [];
     for (const [index, result] of results.entries()) {
       if (result.status === 'fulfilled') {
         stations.push(
-          ...result.value.map((station) => ({ ...station, network: order[index] })),
+          ...result.value.stations.map((station) => ({ ...station, network: order[index] })),
         );
       }
     }
@@ -237,7 +262,7 @@ export class DmrcService {
     if (stations.length === 0 && results[0].status === 'rejected') {
       throw results[0].reason;
     }
-    return stations;
+    return { stations, live: results.every((result) => result.status === 'fulfilled' && result.value.live) };
   }
 
   getFirstLastTrain(request: JourneyRequest): Promise<FirstLastTrainResponse> {
@@ -275,44 +300,34 @@ export class DmrcService {
    * Plan a journey, keeping the last successful plan for this route.
    *
    * A journey time is a "what if I leave later" question, and a stored answer
-   * to it would be about a moment that has passed, so those stay live. Every
-   * other plan is stored and returned again when the network fails.
+   * to it would be about a moment that has passed, so those are never stored.
+   * Every other plan is, and comes back when the network fails.
    */
   async planJourneyWithLocalCache(
     request: PlanJourneyRequest,
     shown?: Cached<PlannedJourney>,
   ): Promise<Cached<PlannedJourney>> {
-    if (request.journeyTime) {
-      const plan = await this.planJourney(request);
-      return { data: plan, savedAt: Date.now(), fromCache: false };
-    }
-
     const scope = request.scope ?? request.network ?? 'dmrc';
     try {
       const plan = await this.planJourney(request);
       const savedAt = Date.now();
-      await popularRoutesRepository.savePlannedJourney(
-        request.fromStationCode,
-        request.toStationCode,
-        request.strategy,
-        plan,
-        scope,
-      );
+      if (!request.journeyTime) {
+        await popularRoutesRepository
+          .savePlannedJourney(request.fromStationCode, request.toStationCode, request.strategy, plan, scope)
+          // A failed write must not turn a good plan into an old one.
+          .catch(() => undefined);
+      }
       return { data: plan, savedAt, fromCache: false };
     } catch (error) {
-      // Keep the plan already on screen rather than swapping in an older
-      // stored one and calling it offline.
-      if (shown && !shown.fromCache) return shown;
+      const stored = request.journeyTime
+        ? null
+        : await popularRoutesRepository
+            .getPlannedJourney(request.fromStationCode, request.toStationCode, request.strategy, scope)
+            .catch(() => null);
+      const copy = savedCopy(shown, stored && { data: stored.plan, savedAt: stored.savedAt ?? 0 });
+      if (copy) return copy;
+      if (request.journeyTime) throw error;
 
-      const cached = await popularRoutesRepository.getPlannedJourney(
-        request.fromStationCode,
-        request.toStationCode,
-        request.strategy,
-        scope,
-      );
-      if (cached) {
-        return { data: cached.plan, savedAt: cached.savedAt ?? 0, fromCache: true };
-      }
       // Never planned online: work it out from the offline pack, if there is one.
       const offline = await planOffline(
         request.fromStationCode,
