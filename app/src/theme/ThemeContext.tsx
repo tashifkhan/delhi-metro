@@ -9,10 +9,6 @@ import {
 } from 'react';
 import { AccessibilityInfo, Platform, useColorScheme } from 'react-native';
 import {
-  isDynamicThemeSupported,
-  useMaterial3Theme,
-} from '@pchmn/expo-material3-theme';
-import {
   MD3DarkTheme,
   MD3LightTheme,
   adaptNavigationTheme,
@@ -42,13 +38,7 @@ import { setHapticsEnabled } from '../hooks/useHaptics';
 import { animationPreference, type AnimationStyle } from './animationPreferences';
 import { buildStudioScheme, studioComboFromId, STUDIO_NEUTRALS } from './studio';
 import { LOOKS, type Look } from './look';
-
-const IS_ANDROID_12_PLUS =
-  Platform.OS === 'android' &&
-  typeof Platform.Version === 'number' &&
-  Platform.Version >= 31;
-const DYNAMIC_THEME_AVAILABLE = IS_ANDROID_12_PLUS && isDynamicThemeSupported;
-const FALLBACK_SOURCE_COLOR = '#005FAF';
+import { systemColorsAvailable, useSystemColors } from './systemColors';
 
 /**
  * Roboto Flex on the web, the system face elsewhere. Android already renders
@@ -231,7 +221,7 @@ const ThemeContext = createContext<AppTheme>({
   settings: DEFAULT_SETTINGS,
   updateSettings: () => {},
   settingsLoaded: false,
-  dynamicAvailable: DYNAMIC_THEME_AVAILABLE,
+  dynamicAvailable: systemColorsAvailable,
   animationStyle: 'slide',
   reduceMotionEnabled: false,
 });
@@ -256,9 +246,7 @@ function createNavigationTheme(
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
-  const { theme: materialTheme } = useMaterial3Theme({
-    fallbackSourceColor: FALLBACK_SOURCE_COLOR,
-  });
+  const systemColors = useSystemColors();
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -317,16 +305,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     let scheme: Partial<MD3Theme['colors']>;
     if (settings.uiStyle === 'material') {
       const palette = paletteFromId(settings.paletteId);
-      const useDynamic = palette.id === DYNAMIC_PALETTE_ID && DYNAMIC_THEME_AVAILABLE;
 
       // Wallpaper mode keeps the tonal surfaces Material You generates. Forcing
       // them to black here would make the AMOLED setting a no-op in this mode —
       // pure black is the toggle's job, not the palette's.
-      scheme = useDynamic
-        ? isDark
-          ? materialTheme.dark
-          : materialTheme.light
-        : buildScheme(palette, isDark);
+      scheme =
+        palette.id === DYNAMIC_PALETTE_ID && systemColors
+          ? isDark
+            ? systemColors.dark
+            : systemColors.light
+          : buildScheme(palette, isDark);
 
       if (isDark && settings.amoledDark) {
         scheme = toAmoled(scheme);
@@ -366,13 +354,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       settings,
       updateSettings,
       settingsLoaded,
-      dynamicAvailable: DYNAMIC_THEME_AVAILABLE,
+      dynamicAvailable: systemColorsAvailable,
       animationStyle,
       reduceMotionEnabled,
     };
   }, [
-    materialTheme.dark,
-    materialTheme.light,
+    systemColors,
     systemScheme,
     settings,
     settingsLoaded,
