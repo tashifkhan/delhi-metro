@@ -106,12 +106,3 @@ def find_interchanges(
         for link in INTERCHANGES
         if {from_network, to_network} == {MetroNetwork.DMRC, link.other_network}
     )
-
-
-def find_interchange(
-    from_network: MetroNetwork,
-    to_network: MetroNetwork,
-) -> NetworkInterchange | None:
-    """Return the first direct link for callers that only need one."""
-
-    return next(iter(find_interchanges(from_network, to_network)), None)

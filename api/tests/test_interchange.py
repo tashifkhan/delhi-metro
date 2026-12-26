@@ -16,7 +16,7 @@ from schemas.planner import (
     PlannedStation,
 )
 from services import planner
-from services.interchange import SECTOR_52_51, find_interchange
+from services.interchange import SECTOR_52_51, find_interchanges
 
 
 def _plan(
@@ -61,16 +61,14 @@ class DurationParsingTests(unittest.TestCase):
 
 class InterchangeLookupTests(unittest.TestCase):
     def test_same_network_has_no_interchange(self) -> None:
-        self.assertIsNone(
-            find_interchange(MetroNetwork.DMRC, MetroNetwork.DMRC)
-        )
+        self.assertEqual(find_interchanges(MetroNetwork.DMRC, MetroNetwork.DMRC), ())
 
     def test_networks_are_linked_in_both_directions(self) -> None:
-        self.assertIs(
-            find_interchange(MetroNetwork.DMRC, MetroNetwork.NMRC), SECTOR_52_51
+        self.assertEqual(
+            find_interchanges(MetroNetwork.DMRC, MetroNetwork.NMRC), (SECTOR_52_51,)
         )
-        self.assertIs(
-            find_interchange(MetroNetwork.NMRC, MetroNetwork.DMRC), SECTOR_52_51
+        self.assertEqual(
+            find_interchanges(MetroNetwork.NMRC, MetroNetwork.DMRC), (SECTOR_52_51,)
         )
 
     def test_each_side_reports_its_own_station(self) -> None:
