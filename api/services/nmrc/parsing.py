@@ -9,18 +9,21 @@ from __future__ import annotations
 
 import re
 import zlib
+from typing import TYPE_CHECKING
 from urllib.parse import quote, urljoin
-
-from lxml import etree, html
-from lxml.html import HtmlElement
 
 from core.config import settings
 from schemas.notification import PassengerNotification
 from services.nmrc.data import STATIONS
 
+if TYPE_CHECKING:
+    from lxml.html import HtmlElement
+
 
 def _parse_html(page: str) -> HtmlElement:
     """Build a recovered DOM without allowing parser-side network access."""
+
+    from lxml import etree, html  # Most requests never parse HTML.
 
     try:
         parser = html.HTMLParser(recover=True, no_network=True)

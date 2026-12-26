@@ -5,3 +5,9 @@ __pycache__/
 .ruff_cache/
 .env*
 .vercel
+# Only used by tests and by the scripts that build the checked-in data
+tests/
+scripts/
+data/terrainDetail.json
+data/*.webp
+data/*.csv

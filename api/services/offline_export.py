@@ -18,6 +18,7 @@ import httpx
 
 from core.config import settings
 from core.errors import ApiRequestError
+from core.http_client import ssl_context
 from schemas.offline_export import ExportManifest
 
 ARCHIVE_NAME = "offline-export.zip"
@@ -109,15 +110,22 @@ def read_artifact(source: Path | bytes) -> ExportArtifact:
             raise ValueError("Invalid offline export bundle size")
         compressed = archive.read(_BUNDLE_NAME)
 
+    # Hash in pieces: the bundle is 6 MB of JSON that nothing here keeps.
+    digest = sha256()
+    raw_size = 0
     with gzip.GzipFile(fileobj=BytesIO(compressed)) as decoded:
-        raw = decoded.read(_MAX_JSON + 1)
-    if len(raw) > _MAX_JSON or sha256(raw).hexdigest() != manifest.sha256:
+        while raw_size <= _MAX_JSON and (piece := decoded.read(256 * 1024)):
+            raw_size += len(piece)
+            digest.update(piece)
+    if raw_size > _MAX_JSON or digest.hexdigest() != manifest.sha256:
         raise ValueError("Offline export bundle failed its hash check")
     return ExportArtifact(manifest, compressed)
 
 
 async def _download(url: str) -> ExportArtifact:
-    async with httpx.AsyncClient(timeout=8, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        timeout=8, follow_redirects=True, verify=ssl_context()
+    ) as client:
         async with client.stream("GET", url) as response:
             response.raise_for_status()
             data = bytearray()
@@ -132,6 +140,7 @@ class ExportStore:
     def __init__(self) -> None:
         self._artifact: ExportArtifact | None = None
         self._refresh_at = 0.0
+        self._local_version: tuple[int, int] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._lock: asyncio.Lock | None = None
 
@@ -158,10 +167,13 @@ class ExportStore:
                 logger.warning("Published offline export unavailable: %s", exc)
 
         if url is None or self._artifact is None:
+            path = settings.offline_export_path
             try:
-                self._artifact = await asyncio.to_thread(
-                    read_artifact, settings.offline_export_path
-                )
+                stat = path.stat()
+                version = (stat.st_mtime_ns, stat.st_size)
+                if self._artifact is None or version != self._local_version:
+                    self._artifact = await asyncio.to_thread(read_artifact, path)
+                    self._local_version = version
             except (OSError, ValueError, BadZipFile, EOFError) as exc:
                 logger.warning("Local offline export unavailable: %s", exc)
         self._refresh_at = monotonic() + (

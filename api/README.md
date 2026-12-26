@@ -29,16 +29,18 @@ clients/       upstream HTTP clients: dmrc (passenger API), frontend (static
                assets), sarthi (journey API), nmrc (public website)
 schemas/       pydantic models shared by both networks: common, line, station,
                journey, notification, map_asset, sarthi, planner
-core/          config, errors, validation helpers, station crosswalk
+core/          config, errors, validation helpers, station crosswalk, CDN
+               lifetimes (cdn) and the shared upstream cache (upstream_cache)
 scripts/       standalone research/probe and catalog-generation scripts
 data/          generated legacy/Sarthi station ID and slug crosswalk
 tests/         unittest suite, runnable with `python -m unittest discover -s tests`
 ```
 
 `routes/` and `services/` are split by **network** first, then by domain.
-`routes/dmrc/__init__.py` and `routes/nmrc/__init__.py` each compose their
-domain modules into one router carrying the network prefix, so `main.py`
-mounts networks rather than individual domains. Anything spanning both networks
+`routes/dmrc/__init__.py` and `routes/nmrc/__init__.py` each list their domain
+routers, and `main.py` mounts the list under the network prefix. They aren't
+nested in a parent router because FastAPI rebuilds every route at each level,
+which slows a cold start. Anything spanning both networks
 (the v2 planner) stays at the top level, as do `schemas/` and `clients/` —
 schemas are the shared contract that makes the two networks interchangeable.
 
@@ -177,6 +179,30 @@ Environment variables (optional):
 - `DMRC_MAP_LAYOUT_MIN_COVERAGE` (default: `0.6`, the share of stations a new
   read must find before it replaces the old layout)
 - `DMRC_MAP_LAYOUT_TILE_PX` (default: `2048`, the largest tile sent to Gemini)
+
+## Caching
+
+Two layers, both safe to lose:
+
+- **CDN.** `core/cdn.py` lists how long Vercel may keep each kind of response.
+  Errors, fallback plans and stale NCRTC answers are never kept. A cached answer
+  doesn't reach the function, so request analytics don't count it.
+- **Process.** `core/upstream_cache.py` holds the DMRC catalog, map list, NMRC
+  pages and combined journey plans. It makes one upstream request per key at a
+  time and serves the last good copy for a while if the operator fails.
+
+| Data | Oldest a passenger can see | If the operator is down |
+| --- | --- | --- |
+| DMRC line status | 6 minutes | 16 minutes, then an error |
+| DMRC station pages, with lift status | 15 minutes | about an hour |
+| DMRC stations on a line | 20 minutes | about a day |
+| Notices | 15 minutes for DMRC, 30 for the others | up to 2 days |
+| v1 fares, first and last trains | 5 minutes | not kept |
+| v2 plan within a network | 1 minute | not kept |
+| v2 plan across networks | 6 minutes | not kept |
+| NCRTC trains and parking | 1 minute | not kept by the CDN |
+| Parking counts on an NCRTC station page | 2 minutes | not kept by the CDN |
+| Station search and names | a day, 2 for NCRTC | about 2 days |
 
 ## Station ID crosswalk
 
