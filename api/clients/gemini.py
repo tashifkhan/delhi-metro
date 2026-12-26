@@ -14,6 +14,7 @@ import httpx
 
 from core.config import settings
 from core.errors import UpstreamApiError
+from core.http_client import ssl_context
 
 _BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -63,7 +64,9 @@ async def generate_json(
 
     url = f"{_BASE}/{settings.gemini_model}:generateContent"
     try:
-        async with httpx.AsyncClient(timeout=settings.gemini_timeout_seconds) as client:
+        async with httpx.AsyncClient(
+            timeout=settings.gemini_timeout_seconds, verify=ssl_context()
+        ) as client:
             response = await client.post(
                 url,
                 json=body,

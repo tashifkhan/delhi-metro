@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from html import escape
 
 from clients.nmrc import nmrc_client
 from core.config import settings
 from core.errors import ApiRequestError, UpstreamApiError
+from core.upstream_cache import UpstreamCache
 from schemas.notification import PassengerNotification, PassengerNotificationDetail
 from services.nmrc.catalog import CACHE_TTL_SECONDS
 from services.nmrc.parsing import parse_press_releases
@@ -17,18 +17,18 @@ from services.notification_body import body_blocks
 PRESS_RELEASE_PATH = "/Media/Press-Release"
 PRESS_ARCHIVE_PATH = "/Media/ArchivePressRelease"
 
-_notifications_cache: tuple[float, list[PassengerNotification]] | None = None
+_notifications = UpstreamCache[list[PassengerNotification]](
+    ttl=CACHE_TTL_SECONDS, stale_for=24 * 60 * 60
+)
 
 
 async def list_notifications() -> list[PassengerNotification]:
     """Return current and archived press releases, de-duplicated by file URL."""
 
-    global _notifications_cache
+    return list(await _notifications.get(_fetch_notifications))
 
-    now = time.monotonic()
-    if _notifications_cache and now - _notifications_cache[0] < CACHE_TTL_SECONDS:
-        return list(_notifications_cache[1])
 
+async def _fetch_notifications() -> list[PassengerNotification]:
     # Either page alone is still a useful feed, so one failure is tolerated.
     pages = await asyncio.gather(
         nmrc_client.get_text(PRESS_RELEASE_PATH),
@@ -44,9 +44,7 @@ async def list_notifications() -> list[PassengerNotification]:
         raise UpstreamApiError("NMRC press releases could not be read")
 
     unique = {item.link_to_outside_url: item for item in releases}
-    result = list(unique.values())
-    _notifications_cache = (now, result)
-    return result
+    return list(unique.values())
 
 
 async def get_notification_detail(page_slug: str) -> PassengerNotificationDetail:

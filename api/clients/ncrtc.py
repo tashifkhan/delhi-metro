@@ -9,6 +9,7 @@ import httpx
 from pydantic import ValidationError
 
 from core.errors import UpstreamApiError
+from core.http_client import ssl_context
 from core.upstream_pacing import pace_request
 
 ROOT = "https://namobharat.ncrtc.in"
@@ -31,9 +32,14 @@ class NCRTCClient:
         self.cache = {}
         self.expiry = {}
         self.locks = {}
+        self._loop = None
 
     async def get(self, path, validate, *, params=None, ttl=STATIC_TTL, retry=False):
         key = (path, tuple(sorted((params or {}).items())))
+        loop = asyncio.get_running_loop()
+        if self._loop is not loop:
+            # A contended asyncio.Lock can't be reused on another event loop.
+            self._loop, self.locks = loop, {}
         async with self.locks.setdefault(key, asyncio.Lock()):
             previous = self.cache.get(key)
             if monotonic() < self.expiry.get(key, 0):
@@ -46,6 +52,7 @@ class NCRTCClient:
                     async with httpx.AsyncClient(
                         base_url=ROOT,
                         timeout=15,
+                        verify=ssl_context(),
                         headers={
                             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0 Safari/537.36",
                             "Accept-Language": "en",

@@ -9,6 +9,7 @@ from pydantic import AnyHttpUrl, BaseModel, TypeAdapter
 from clients.ncrtc import ncrtc_client
 from core.config import settings
 from core.errors import ApiRequestError, UpstreamApiError
+from core.http_client import ssl_context
 from core.upstream_pacing import pace_request
 from schemas.map_asset import (
     MapAsset,
@@ -130,7 +131,7 @@ async def download_asset(asset: MapAsset) -> tuple[bytes, dict[str, str]]:
     }:
         raise UpstreamApiError("Unexpected NCRTC map host")
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
+        async with httpx.AsyncClient(timeout=20, verify=ssl_context()) as client:
             await pace_request()
             async with client.stream("GET", str(asset.url)) as response:
                 response.raise_for_status()

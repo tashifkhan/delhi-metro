@@ -31,6 +31,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import httpx
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from core.http_client import LoopBoundClient, ssl_context
 
 CLIENT_PARAM = "client"
 OWN_HOSTS = re.compile(
@@ -222,14 +223,21 @@ def build_payload(api: str, scope: Scope, status: int, cache: str, start_ns: int
     }
 
 
+class _SpanClient(LoopBoundClient):
+    """Keeps the collector's connection open between spans."""
+
+    def _build_client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=SEND_TIMEOUT, verify=ssl_context())
+
+
 class AnalyticsMiddleware:
     """Sends one OTLP span per request, errors and 404s included.
 
     By default the span is posted in the background, so the caller never waits.
     Pass wait=True on runtimes that end the invocation as soon as the response
-    is done (Vercel's legacy @vercel/python builder): the post then finishes
-    before the handler returns, on a fresh client, since such runtimes can run
-    each request on a new event loop.
+    is done, as Vercel does: the post then finishes before the handler returns.
+    The caller already has the whole response by then, so this costs function
+    time and not latency.
     """
 
     def __init__(self, app: ASGIApp, api: str, wait: bool = False) -> None:
@@ -243,7 +251,7 @@ class AnalyticsMiddleware:
             **_headers_from_env(os.environ.get("OTEL_EXPORTER_OTLP_HEADERS", "")),
             "Content-Type": "application/json",
         }
-        self.client: httpx.AsyncClient | None = None
+        self.http = _SpanClient()
         self.pending: set[asyncio.Task] = set()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -268,7 +276,7 @@ class AnalyticsMiddleware:
             try:
                 payload = build_payload(self.api, scope, seen["status"], seen["cache"], start_ns, time.time_ns())
                 if self.wait:
-                    await self._send_now(payload)
+                    await self._send(payload)
                 else:
                     task = asyncio.create_task(self._send(payload))
                     self.pending.add(task)
@@ -277,16 +285,15 @@ class AnalyticsMiddleware:
                 pass
 
     async def _send(self, payload: dict) -> None:
-        try:
-            if self.client is None:
-                self.client = httpx.AsyncClient(timeout=SEND_TIMEOUT)
-            await self.client.post(self.url, json=payload, headers=self.headers)
-        except Exception:
-            pass
-
-    async def _send_now(self, payload: dict) -> None:
-        try:
-            async with httpx.AsyncClient(timeout=SEND_TIMEOUT) as client:
+        # A pooled connection may have died while the function was frozen. The
+        # second try opens a new one, so the span isn't lost. Timeouts are not
+        # retried: that would double the wait.
+        for _ in range(2):
+            try:
+                client = await self.http._get_client()
                 await client.post(self.url, json=payload, headers=self.headers)
-        except Exception:
-            pass
+                return
+            except (httpx.NetworkError, httpx.RemoteProtocolError):
+                await self.http.close()
+            except Exception:
+                return

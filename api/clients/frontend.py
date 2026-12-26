@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
-import time
 from collections.abc import Mapping
 from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
@@ -13,23 +11,17 @@ import httpx
 
 from core.config import settings
 from core.errors import UpstreamApiError
+from core.http_client import LoopBoundClient, ssl_context
 from core.upstream_pacing import pace_request
 
 
-class DmrcFrontendClient:
+class DmrcFrontendClient(LoopBoundClient):
     """HTTP client for non-API frontend resources hosted on delhimetrorail.com."""
 
-    _asset_cache_ttl_seconds = 15 * 60
     _static_asset_pattern = re.compile(
         r"""static/media/[^"'\\?]+?\.(?:jpe?g|png|svg|pdf)""",
         flags=re.IGNORECASE,
     )
-
-    def __init__(self) -> None:
-        self._client: httpx.AsyncClient | None = None
-        self._loop_id: int | None = None
-        self._asset_files_cache: dict[str, str] | None = None
-        self._asset_files_cached_at = 0.0
 
     def _build_client(self) -> httpx.AsyncClient:
         """Create a configured async HTTP client."""
@@ -37,6 +29,7 @@ class DmrcFrontendClient:
         return httpx.AsyncClient(
             base_url=str(settings.dmrc_frontend_base_url),
             timeout=settings.dmrc_frontend_timeout_seconds,
+            verify=ssl_context(),
             headers={
                 "User-Agent": (
                     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:148.0) "
@@ -73,34 +66,6 @@ class DmrcFrontendClient:
         if not clean_path:
             raise UpstreamApiError("DMRC frontend supplied an empty asset path")
         return clean_path
-
-    async def _get_client(self) -> httpx.AsyncClient:
-        """Return a client bound to current running event loop."""
-
-        current_loop_id = id(asyncio.get_running_loop())
-        if self._client is not None and self._loop_id == current_loop_id:
-            return self._client
-
-        if self._client is not None:
-            try:
-                await self._client.aclose()
-            except RuntimeError:
-                pass
-
-        self._client = self._build_client()
-        self._loop_id = current_loop_id
-        return self._client
-
-    async def close(self) -> None:
-        """Close underlying async client transport."""
-
-        if self._client is not None:
-            try:
-                await self._client.aclose()
-            except RuntimeError:
-                pass
-        self._client = None
-        self._loop_id = None
 
     async def get_manifest_files(self) -> dict[str, str]:
         """Fetch and validate `asset-manifest.json` files mapping."""
@@ -177,13 +142,6 @@ class DmrcFrontendClient:
         manifest only exposes a small ``mapimg`` preview.
         """
 
-        now = time.monotonic()
-        if (
-            self._asset_files_cache is not None
-            and now - self._asset_files_cached_at < self._asset_cache_ttl_seconds
-        ):
-            return dict(self._asset_files_cache)
-
         files = await self.get_manifest_files()
         discovered = dict(files)
         main_bundles = [
@@ -206,9 +164,7 @@ class DmrcFrontendClient:
             for asset_path in self._extract_static_asset_paths(bundle):
                 discovered.setdefault(f"bundle:{asset_path}", asset_path)
 
-        self._asset_files_cache = discovered
-        self._asset_files_cached_at = now
-        return dict(discovered)
+        return discovered
 
     async def head(self, path: str) -> tuple[int, dict[str, str], str]:
         """Run a HEAD request against a static asset path."""

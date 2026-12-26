@@ -1,8 +1,10 @@
 """Normalize station details while retaining NCRTC-specific metadata."""
 
+import asyncio
+
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from clients.ncrtc import ncrtc_client
+from clients.ncrtc import Snapshot, ncrtc_client
 from core.errors import UpstreamApiError
 from schemas.common import AssetImage, StationFacility
 from schemas.station import StationDetail
@@ -63,21 +65,30 @@ def parse_details(payload: object) -> dict[str, StationDetails]:
     return indexed
 
 
+async def _parking_or_none() -> Snapshot | None:
+    """Parking is an extra on this page, so its feed may fail alone."""
+
+    try:
+        return await parking_live()
+    except UpstreamApiError:
+        return None
+
+
 async def get_station_detail(code: str) -> StationDetail:
     station = await resolve(code)
-    snapshot = await ncrtc_client.get(f"{JOURNEY}/stations/v2/details", parse_details)
+    snapshot, parking = await asyncio.gather(
+        ncrtc_client.get(f"{JOURNEY}/stations/v2/details", parse_details),
+        _parking_or_none(),
+    )
     details = snapshot.data.get(station.code)
     if details is None:
         raise UpstreamApiError(f"NCRTC station details missing for {station.code}")
     row = details.model_dump(mode="json")
-    try:
-        parking = await parking_live()
-        spaces = [
-            item for item in parking.data if item["station"].get("code") == station.code
-        ]
-    except UpstreamApiError:
-        parking = None
-        spaces = []
+    spaces = [
+        item
+        for item in (parking.data if parking else [])
+        if item["station"].get("code") == station.code
+    ]
     charges = row.get("parkingCharges") or {}
     facilities = row.get("facilities") or []
     lifts = [
