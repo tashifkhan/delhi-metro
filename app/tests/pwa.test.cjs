@@ -225,54 +225,6 @@ test('hashed bundles come from the cache, navigations from the network', async (
   assert.equal(page.from, 'network');
 });
 
-test('an offline navigation falls back to the cached shell', async () => {
-  const worker = loadWorker();
-  worker.stored.set('/', { from: 'shell' });
-
-  // Every client-side route is served by the same page, so the cached shell
-  // can answer a deep link that was never opened online.
-  const answer = await offlineNavigate(worker, `${worker.origin}/lines/RED`);
-  assert.equal(answer.from, 'shell');
-});
-
-/** Re-runs the worker with a network that always fails. */
-function offlineNavigate(worker, url) {
-  const stored = worker.stored;
-  const handlers = {};
-  const context = {
-    self: {
-      addEventListener: (type, handler) => handlers[type] = handler,
-      location: { origin: worker.origin },
-      skipWaiting: async () => {},
-      clients: { claim: async () => {} },
-    },
-    caches: {
-      open: async () => ({ put: async () => {}, add: async () => {} }),
-      match: async (request) => stored.get(request.url ?? request) ?? undefined,
-      keys: async () => [],
-      delete: async () => true,
-    },
-    fetch: async () => {
-      throw new Error('offline');
-    },
-    URL,
-    Request: class {
-      constructor(value) {
-        this.url = value;
-      }
-    },
-  };
-
-  vm.runInNewContext(fs.readFileSync('public/sw.js', 'utf8'), context);
-
-  let responded = null;
-  handlers.fetch({
-    request: { method: 'GET', mode: 'navigate', url },
-    respondWith: (value) => responded = value,
-  });
-  return responded;
-}
-
 /**
  * A worker over real cache contents. `released` is what an earlier version left
  * behind, by cache name. `online` maps a path to its body, and anything not in
@@ -304,6 +256,7 @@ function workerOver(released, online) {
       put: async (request, response) => void files.set(pathOf(request), await response.text()),
       add: async (request) => void files.set(pathOf(request), await (await fetch(request)).text()),
       delete: async (request) => files.delete(pathOf(request)),
+      keys: async () => [...files.keys()].map((path) => ({ url: origin + path })),
     };
   };
   const caches = {
@@ -479,4 +432,23 @@ test('pages are not stored one by one, and copies from before are the last resor
 
   const only = workerOver({ 'ncr-metro-v1': { '/map': page('old'), [BUNDLE('old')]: 'old bundle' } }, {});
   assert.equal(await only.open('/map'), page('old'));
+});
+
+test('a front page the released worker stored without its bundle is passed over', async () => {
+  // The released worker stored `/` as soon as it arrived. Signal then dropped,
+  // before the new bundle and before this worker could store a shell.
+  const left = { '/': page('new'), '/map': page('old'), [BUNDLE('old')]: 'old bundle' };
+  const worker = workerOver({ 'ncr-metro-v1': left }, {});
+  await worker.install();
+  for (const path of ['/', '/map', '/station/RCK']) {
+    const shown = await worker.open(path);
+    assert.equal(shown, page('old'), path);
+    assert.ok(await worker.starts(shown), `${path} opens to nothing`);
+  }
+});
+
+test('a page that cannot start is still shown when there is nothing better', async () => {
+  // Its text is readable, which beats the browser's error page.
+  const worker = workerOver({ 'ncr-metro-v1': { '/': page('new') } }, {});
+  assert.equal(await worker.open('/map'), page('new'));
 });

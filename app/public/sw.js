@@ -119,19 +119,38 @@ async function cacheFirst(event, afterStoring = () => {}) {
   return response;
 }
 
+/** Whether the scripts a stored page loads are stored too. */
+async function canStart(cache, page) {
+  const scripts = bundleFiles(await page.clone().text()).filter((file) => file.endsWith('.js'));
+  const stored = await Promise.all(scripts.map((file) => storedFile(cache, file)));
+  return stored.every(Boolean);
+}
+
 /**
- * Pages come from the network and are not stored: they all run the same app, so
- * the shell stands in for any of them offline. Earlier versions did store each
- * page, and one of those copies is still better than an error.
+ * The stored page to show without a connection: the shell, then this address,
+ * then any other page, since they all run the same app. Earlier versions stored
+ * pages without waiting for their bundle, so one that can't start is passed
+ * over while there is one that can.
  */
+async function offlinePage(request) {
+  const cache = await caches.open(CACHE);
+  const pages = (await cache.keys()).filter(({ url }) => !isImmutable(new URL(url)) && !isStaticAsset(new URL(url)));
+  for (const key of [SHELL, request, ...pages]) {
+    const page = await cache.match(key);
+    if (page && (await canStart(cache, page))) return page;
+  }
+  return (await cache.match(SHELL)) || cache.match(request);
+}
+
+/** Pages come from the network and are not stored. The shell stands in offline. */
 async function openPage(event) {
   try {
     const response = await fetch(event.request);
     if (response.ok) event.waitUntil(refreshShell().catch(() => {}));
     return response;
   } catch (error) {
-    const cached = (await caches.match(SHELL)) || (await caches.match(event.request));
-    if (cached) return cached;
+    const stored = await offlinePage(event.request);
+    if (stored) return stored;
     throw error;
   }
 }
