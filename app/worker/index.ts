@@ -26,6 +26,10 @@ const FORWARDED_REQUEST_HEADERS = [
   'accept-language',
   'cache-control',
   'content-type',
+  // Let the browser keep what it has. The offline pack is 1.7 MB.
+  'if-modified-since',
+  'if-none-match',
+  'if-range',
   // Lets an EventSource resume `/maps/layout` progress after a reconnect.
   'last-event-id',
   'range',
@@ -170,17 +174,8 @@ export default {
         response.headers.set('Vary', 'Accept');
       }
 
-      // Station lists, line lists and map metadata change rarely and the app
-      // already keeps its own copy. A short shared cache keeps a cold visit
-      // from waiting on the origin for the same JSON the last visitor fetched.
-      if (
-        request.method === 'GET' &&
-        response.ok &&
-        response.headers.get('content-type')?.includes('application/json') &&
-        !pathname.includes('/journeys/')
-      ) {
-        response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=300');
-      }
+      // `Cache-Control` is the API's to set. Only it knows how old a fare or a
+      // line status already is, so a lifetime added here would run past that.
 
       // Only the documentation pages carry links to fix. Endpoint responses are
       // JSON or map images and must not be parsed as HTML.
