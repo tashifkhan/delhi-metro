@@ -5,14 +5,12 @@ import { popularRoutesRepository } from '../storage/popularRoutesRepository';
 import { stationSearchCacheRepository } from '../storage/stationSearchCacheRepository';
 import type {
   FirstLastTrainResponse,
-  JourneyFareWithRoute,
   JourneyScope,
   MetroLine,
   PassengerNotification,
   PassengerNotificationDetail,
   PlannedJourney,
   RouteStrategy,
-  TicketBooking,
   StationByLineItem,
   StationDetail,
   StationSearchResult,
@@ -60,10 +58,6 @@ export class DmrcService {
 
   private networkPath(network: MetroNetwork): string {
     return `${API_V1}/${network}`;
-  }
-
-  getCachedLinesFor(network: MetroNetwork): Promise<Cached<MetroLine[]> | null> {
-    return catalogCache.readLines(network).then(asCached);
   }
 
   /** Both networks' stored line lists, merged the same way a live fetch merges them. */
@@ -246,17 +240,6 @@ export class DmrcService {
     return stations;
   }
 
-  getFareRoute(request: JourneyRequest): Promise<JourneyFareWithRoute> {
-    return this.apiClient.get<JourneyFareWithRoute>(`${API_V1}/dmrc/journeys/fare-route`, {
-      query: {
-        from_station_code: request.fromStationCode,
-        to_station_code: request.toStationCode,
-        strategy: request.strategy,
-        journey_time: request.journeyTime,
-      },
-    });
-  }
-
   getFirstLastTrain(request: JourneyRequest): Promise<FirstLastTrainResponse> {
     return this.apiClient.get<FirstLastTrainResponse>(
       `${API_V1}/dmrc/journeys/first-last-train`,
@@ -274,11 +257,6 @@ export class DmrcService {
    * Plan one journey via the v2 planner (Sarthi first, DMRC fallback).
    * Station codes may be in either upstream's vocabulary.
    */
-  /** The operator's official ticket booking option. */
-  getBooking(network: MetroNetwork): Promise<TicketBooking> {
-    return this.apiClient.get<TicketBooking>(`${API_V1}/${network}/booking`);
-  }
-
   planJourney(request: PlanJourneyRequest): Promise<PlannedJourney> {
     return this.apiClient.get<PlannedJourney>(`${API_V2}/journeys/plan`, {
       query: {

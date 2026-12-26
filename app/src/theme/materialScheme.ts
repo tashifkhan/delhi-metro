@@ -81,9 +81,3 @@ export function materialScheme(seed: string, isDark: boolean): SchemeColors {
     backdrop: withAlpha(get(c.scrim), 0.4),
   };
 }
-
-/** The lowest container step, which Paper has no slot for. */
-export function containerLowest(seed: string, isDark: boolean): string {
-  const scheme = new SchemeTonalSpot(Hct.fromInt(argbFromHex(seed)), isDark, 0);
-  return role(MaterialDynamicColors.surfaceContainerLowest, scheme);
-}

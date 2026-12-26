@@ -28,7 +28,6 @@ interface MetroNetworkContextValue {
   networkName: string;
   isLoaded: boolean;
   setNetwork: (network: MetroNetwork) => void;
-  toggleNetwork: () => void;
 }
 
 const MetroNetworkContext = createContext<MetroNetworkContextValue | null>(null);
@@ -54,24 +53,14 @@ export function MetroNetworkProvider({ children }: { children: ReactNode }) {
     void metroNetworkRepository.save(nextNetwork);
   }, []);
 
-  const toggleNetwork = useCallback(() => {
-    setNetworkState((current) => {
-      // Cycles through every operator.
-      const next = OPERATORS[(OPERATORS.indexOf(current) + 1) % OPERATORS.length];
-      void metroNetworkRepository.save(next);
-      return next;
-    });
-  }, []);
-
   const value = useMemo<MetroNetworkContextValue>(
     () => ({
       network,
       networkName: NETWORK_NAMES[network],
       isLoaded,
       setNetwork,
-      toggleNetwork,
     }),
-    [isLoaded, network, setNetwork, toggleNetwork],
+    [isLoaded, network, setNetwork],
   );
 
   return (

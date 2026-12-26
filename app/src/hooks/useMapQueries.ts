@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 
 import { mapService } from '../services/mapService';
 import type { Cached } from '../storage/catalogCache';
-import type { MapAssetByFormatResponse, MapFamily, MapFormat } from '../types';
+import type { MapAssetByFormatResponse, MapFamily } from '../types';
 import { queryKeys } from './queryKeys';
 import { useMetroNetwork } from '../network';
 
@@ -11,22 +11,6 @@ function isCachedMap(
   value: Cached<MapAssetByFormatResponse> | MapAssetByFormatResponse | undefined,
 ): value is Cached<MapAssetByFormatResponse> {
   return value !== undefined && 'fromCache' in value;
-}
-
-export function useAllMapAssetsQuery() {
-  const { network } = useMetroNetwork();
-  return useQuery({
-    queryKey: queryKeys.mapAssets(network),
-    queryFn: () => mapService.getAllAssets(network),
-  });
-}
-
-export function useMapFamilyAssetsQuery(family: MapFamily, format: MapFormat = 'any') {
-  const { network } = useMetroNetwork();
-  return useQuery({
-    queryKey: queryKeys.mapFamilyAssets(network, family, format),
-    queryFn: () => mapService.getFamilyAssets(family, format, network),
-  });
 }
 
 export function useMapFamilyPrimaryQuery(family: MapFamily) {
@@ -74,13 +58,4 @@ export function useMapFamilyPrimaryQuery(family: MapFamily) {
     data: cached ? envelope.data : envelope,
     isOfflineCopy: cached && envelope.fromCache,
   };
-}
-
-export function useMapAssetByIdQuery(assetId: string) {
-  const { network } = useMetroNetwork();
-  return useQuery({
-    queryKey: queryKeys.mapAssetById(network, assetId),
-    queryFn: () => mapService.getAssetById(assetId),
-    enabled: assetId.trim().length > 0,
-  });
 }
