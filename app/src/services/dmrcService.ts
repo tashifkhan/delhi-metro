@@ -185,15 +185,21 @@ export class DmrcService {
     );
   }
 
-  getCachedStations(network: MetroNetwork = 'dmrc'): Promise<StationSearchResult[] | null> {
-    return stationSearchCacheRepository.getStations(network);
+  /** Every operator's stored stations, merged as a live fetch merges them. Null when none are stored. */
+  async getCachedStations(): Promise<StationSearchResult[] | null> {
+    const stored = await Promise.all(
+      OPERATORS.map(async (network) => {
+        const stations = await stationSearchCacheRepository.getStations(network);
+        return (stations ?? []).map((station) => ({ ...station, network }));
+      }),
+    );
+    const stations = stored.flat();
+    return stations.length > 0 ? stations : null;
   }
 
   async getAllStationsAndRefreshCache(
     network: MetroNetwork = 'dmrc',
   ): Promise<StationSearchResult[]> {
-    const cachedStations = await stationSearchCacheRepository.getStations(network);
-
     try {
       const stations = await this.searchStations('', network);
       const stored = stations.map(toStoredStation);
@@ -202,6 +208,7 @@ export class DmrcService {
       // renders. Returning that shape keeps memory in line with the disk.
       return stored.map(asSearchResult);
     } catch (error) {
+      const cachedStations = await stationSearchCacheRepository.getStations(network).catch(() => null);
       if (cachedStations) {
         return cachedStations;
       }

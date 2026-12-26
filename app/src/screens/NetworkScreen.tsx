@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -42,6 +42,11 @@ export function NetworkScreen() {
   }, [debounced, navigation, route.params?.q]);
 
   const searching = query.trim().length > 0;
+  const openStation = useCallback(
+    (station: { code: string; name: string }) =>
+      navigation.navigate('StationDetail', { stationCode: station.code, stationName: station.name }),
+    [navigation],
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -50,12 +55,7 @@ export function NetworkScreen() {
       </View>
       <View style={styles.body}>
         {searching ? (
-          <StationSearchResults
-            query={query}
-            onOpen={(station) =>
-              navigation.navigate('StationDetail', { stationCode: station.code, stationName: station.name })
-            }
-          />
+          <StationSearchResults query={query} onOpen={openStation} />
         ) : (
           <MetroLinesScreen />
         )}

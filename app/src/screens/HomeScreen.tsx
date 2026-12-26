@@ -9,7 +9,7 @@ import {
   usePopularRoutesQuery,
   useStationPicker,
   useMetroLinesQuery,
-  useStationSearchQuery,
+  useStationsQuery,
 } from '../hooks';
 import { useIsDesktop } from '../hooks/useIsDesktop';
 import { useSidebarWidth } from '../hooks/useSidebarWidth';
@@ -59,7 +59,7 @@ export function HomeScreen() {
   const popularRoutes = usePopularRoutesQuery(5);
   const linesQuery = useMetroLinesQuery();
   const saved = useSaved();
-  const { data: allStations } = useStationSearchQuery('');
+  const { data: allStations } = useStationsQuery();
   const [departureOffsetMinutes, setDepartureOffsetMinutes] = useState(0);
   const tabs = navigation.getParent<NavigationProp<RootTabParamList>>();
 

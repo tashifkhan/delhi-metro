@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { Text, useTheme } from 'react-native-paper';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -35,6 +35,7 @@ export function StationMap({ code, height = 240, onOpenMap, onSelectStation, sty
   const { fills, look } = useAppTheme();
   const { geometry } = useLiveGeometry();
   const [cardWidth, setCardWidth] = useState(0);
+  const hasChip = Boolean(onOpenMap);
 
   const station = geometry.stationByCode.get(code.trim().toUpperCase());
   const fit = useMemo(
@@ -51,10 +52,23 @@ export function StationMap({ code, height = 240, onOpenMap, onSelectStation, sty
   );
   const obstacles = useMemo(
     () =>
-      onOpenMap && cardWidth > 0
+      hasChip && cardWidth > 0
         ? [{ x0: cardWidth - CHIP_WIDTH - spacing.md - 4, y0: height - CHIP_HEIGHT - spacing.md - 4, x1: cardWidth, y1: height }]
         : [],
-    [onOpenMap, cardWidth, height],
+    [hasChip, cardWidth, height],
+  );
+
+  // One handler for the map's whole life, so the page around it can change
+  // without redrawing a few hundred shapes.
+  const onSelectRef = useRef(onSelectStation);
+  onSelectRef.current = onSelectStation;
+  const stationCode = station?.code;
+  const handleSelect = useCallback(
+    (picked: string | null) => {
+      const other = picked && picked !== stationCode ? geometry.stationByCode.get(picked) : undefined;
+      if (other) onSelectRef.current?.(other.code, other.name);
+    },
+    [geometry, stationCode],
   );
 
   if (!station || !fit) return null;
@@ -68,11 +82,7 @@ export function StationMap({ code, height = 240, onOpenMap, onSelectStation, sty
       >
         <NetworkMapCanvas
           selectedCode={station.code}
-          onSelect={(picked) => {
-            if (!picked || picked === station.code || !onSelectStation) return;
-            const other = geometry.stationByCode.get(picked);
-            if (other) onSelectStation(other.code, other.name);
-          }}
+          onSelect={handleSelect}
           fit={fit}
           wheelZoom="modifier"
           terrain={false}

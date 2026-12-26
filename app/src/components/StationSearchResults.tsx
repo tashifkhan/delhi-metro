@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { FlatList, StyleSheet } from 'react-native';
 import { Text, useTheme } from 'react-native-paper';
 import { useStationSearchQuery } from '../hooks';
@@ -6,14 +7,14 @@ import { StationListSkeleton } from './StationListSkeleton';
 import { Reveal } from './Reveal';
 import { EmptyState } from './EmptyState';
 import { spacing, emphasis } from '../theme';
-import type { MetroNetwork } from '../types';
+import type { StationSearchResult } from '../types';
 
 /** How many rows stagger before results simply appear. */
 const STAGGER_LIMIT = 8;
 
 interface Props {
   query: string;
-  onOpen: (station: { code: string; name: string; network?: MetroNetwork }) => void;
+  onOpen: (station: { code: string; name: string }) => void;
 }
 
 /** Station matches for a query, across every operator. */
@@ -23,6 +24,10 @@ export function StationSearchResults({ query, onOpen }: Props) {
   const data = results ?? [];
   const count = data.length;
   const trimmed = query.trim();
+  const open = useCallback(
+    (station: StationSearchResult) => onOpen({ code: station.station_code, name: station.station_name }),
+    [onOpen],
+  );
 
   if (isLoading) return <StationListSkeleton />;
 
@@ -32,6 +37,7 @@ export function StationSearchResults({ query, onOpen }: Props) {
       keyExtractor={(item) => `${item.network ?? 'dmrc'}:${item.station_code}`}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
+      windowSize={7}
       contentContainerStyle={styles.list}
       ListHeaderComponent={
         count > 0 ? (
@@ -48,7 +54,7 @@ export function StationSearchResults({ query, onOpen }: Props) {
             network={item.network}
             first={index === 0}
             last={index === count - 1}
-            onPress={() => onOpen({ code: item.station_code, name: item.station_name, network: item.network })}
+            onPress={open}
           />
         );
         return index < STAGGER_LIMIT ? (
