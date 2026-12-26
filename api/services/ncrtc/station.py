@@ -1,9 +1,13 @@
 """Normalize station details while retaining NCRTC-specific metadata."""
 
+import asyncio
+from dataclasses import replace
+
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from clients.ncrtc import ncrtc_client
+from clients.ncrtc import Snapshot, ncrtc_client
 from core.errors import UpstreamApiError
+from core.freshness import STATUS_SECONDS
 from schemas.common import AssetImage, StationFacility
 from schemas.station import StationDetail
 from services.ncrtc.catalog import (
@@ -63,21 +67,85 @@ def parse_details(payload: object) -> dict[str, StationDetails]:
     return indexed
 
 
+# What each list on a station page keeps when its feed is down. Listed by name,
+# so a live field the operator adds later isn't kept by accident. Feeder buses
+# aren't here: the feed has never had any, so their fields aren't known.
+_FIXED_FIELDS = {
+    "gates": {"id", "number", "location", "hasSpecialAid"},
+    "platforms": {"id", "number", "location", "isPremiumLoungeAvailable"},
+    "lift": {"id", "name", "location", "isStretcherLiftAvailable"},
+    "escalator": {"id", "name", "location", "directionIndicator"},
+    "facilities": {"id", "name", "location", "icon", "hasSpecialAid"},
+    "trainTiming": {"id", "time", "day", "direction"},
+    "stationLayout": {"id", "level", "displayName", "layout"},
+}
+# The only lists that say whether something is open. None means unknown.
+_OPEN_OR_CLOSED = {"gates", "platforms", "lift", "escalator"}
+
+
+def _without_live_parts(details: StationDetails) -> StationDetails:
+    """A copy with nothing in it that can change during the day."""
+
+    row = details.model_dump(mode="json")
+    copy = {key: row[key] for key in ("station", "about", "stationControlRoom")}
+    for key, fields in _FIXED_FIELDS.items():
+        unknown = {"isOpen": None} if key in _OPEN_OR_CLOSED else {}
+        copy[key] = [
+            {name: value for name, value in item.items() if name in fields} | unknown
+            for item in row[key] or []
+        ]
+    return StationDetails.model_validate(copy)
+
+
+# The last good details feed, already without its live parts.
+_last_details: Snapshot | None = None
+
+
+async def _details() -> Snapshot:
+    """Details for every station, or the last copy marked stale if that fails."""
+
+    global _last_details
+    try:
+        snapshot = await ncrtc_client.get(
+            f"{JOURNEY}/stations/v2/details",
+            parse_details,
+            live=True,
+            ttl=STATUS_SECONDS,
+        )
+    except UpstreamApiError:
+        if _last_details is None:
+            raise
+        return _last_details
+    if _last_details is None or _last_details.fetched_at != snapshot.fetched_at:
+        _last_details = replace(
+            snapshot,
+            data={code: _without_live_parts(row) for code, row in snapshot.data.items()},
+            stale=True,
+        )
+    return snapshot
+
+
+async def _parking_or_none() -> Snapshot | None:
+    """Parking is an extra on this page, so its feed may fail alone."""
+
+    try:
+        return await parking_live()
+    except UpstreamApiError:
+        return None
+
+
 async def get_station_detail(code: str) -> StationDetail:
     station = await resolve(code)
-    snapshot = await ncrtc_client.get(f"{JOURNEY}/stations/v2/details", parse_details)
+    snapshot, parking = await asyncio.gather(_details(), _parking_or_none())
     details = snapshot.data.get(station.code)
     if details is None:
         raise UpstreamApiError(f"NCRTC station details missing for {station.code}")
     row = details.model_dump(mode="json")
-    try:
-        parking = await parking_live()
-        spaces = [
-            item for item in parking.data if item["station"].get("code") == station.code
-        ]
-    except UpstreamApiError:
-        parking = None
-        spaces = []
+    spaces = [
+        item
+        for item in (parking.data if parking else [])
+        if item["station"].get("code") == station.code
+    ]
     charges = row.get("parkingCharges") or {}
     facilities = row.get("facilities") or []
     lifts = [
@@ -111,7 +179,11 @@ async def get_station_detail(code: str) -> StationDetail:
                 gate_name=f"Gate {item['number']}",
                 gate_code=str(item["number"]),
                 divyang_friendly=item.get("hasSpecialAid"),
-                status="Open" if item.get("isOpen") else "Closed",
+                status=None
+                if snapshot.stale
+                else "Open"
+                if item.get("isOpen")
+                else "Closed",
             )
             for item in row.get("gates") or []
         ],

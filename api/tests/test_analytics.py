@@ -122,10 +122,10 @@ def test_wait_mode_sends_before_returning(monkeypatch):
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otlp.example")
     sent = []
 
-    async def fake_send_now(self, payload):
+    async def fake_send(self, payload):
         sent.append(payload)
 
-    monkeypatch.setattr(AnalyticsMiddleware, "_send_now", fake_send_now)
+    monkeypatch.setattr(AnalyticsMiddleware, "_send", fake_send)
     app = FastAPI()
     app.add_middleware(AnalyticsMiddleware, api="test-metro", wait=True)
 

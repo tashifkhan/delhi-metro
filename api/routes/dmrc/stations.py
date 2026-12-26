@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query
 
+from core.cdn import CATALOG, STATUS, cdn
 from schemas.station import StationDetail, StationSearchFilter, StationSearchResult
 from services.dmrc.station import get_station_detail, search_stations
 
@@ -14,6 +15,7 @@ router = APIRouter(prefix="/stations", tags=["stations"])
     "/search",
     response_model=list[StationSearchResult],
     summary="Search station by keyword",
+    dependencies=[cdn(CATALOG)],
     description=(
         "Searches stations by free-text keyword using one of the supported DMRC "
         "search filters (`all`, `least-distance`, `minimum-interchange`)."
@@ -47,6 +49,7 @@ async def search_stations_route(
     "/{station_code}",
     response_model=StationDetail,
     summary="Get station details",
+    dependencies=[cdn(STATUS)],
     description=(
         "Returns rich station details including geolocation, gates, lifts, "
         "platforms, facilities, and linked metro lines."

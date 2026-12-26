@@ -19,6 +19,7 @@ from clients.nmrc import nmrc_client
 from clients.sarthi import sarthi_client
 from core.analytics import AnalyticsMiddleware
 from core.canonical import CanonicalHostMiddleware
+from core.cdn import CdnMiddleware
 from core.config import settings
 from core.errors import ApiRequestError, UpstreamApiError
 from routes import dmrc, health, ncrtc, nmrc, offline_export, planner
@@ -99,6 +100,9 @@ app = FastAPI(
 )
 
 
+# Writes Cache-Control from how fresh the answer is.
+app.add_middleware(CdnMiddleware)
+
 # One OTLP span per request when OTEL_EXPORTER_OTLP_ENDPOINT is set (Honeycomb
 # in production). Without it nothing is sent. wait=True: Vercel can freeze the
 # function once the response is out, which dropped background sends.
@@ -145,8 +149,10 @@ async def handle_request_error(
 app.include_router(docs_router)
 
 app.include_router(health.router, prefix=API_V1_PREFIX)
-app.include_router(dmrc.router, prefix=API_V1_PREFIX)
-app.include_router(nmrc.router, prefix=API_V1_PREFIX)
+for router in dmrc.routers:
+    app.include_router(router, prefix=f"{API_V1_PREFIX}/dmrc")
+for router in nmrc.routers:
+    app.include_router(router, prefix=f"{API_V1_PREFIX}/nmrc")
 app.include_router(ncrtc.router, prefix=API_V1_PREFIX)
 app.include_router(offline_export.router, prefix=API_V1_PREFIX)
 

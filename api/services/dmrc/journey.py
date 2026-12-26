@@ -8,6 +8,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from clients.dmrc import dmrc_client
+from core import freshness
 from core.catalog import resolve_station, to_legacy_code
 from core.errors import UpstreamApiError
 from core.validation import normalize_dmrc_identifier, validate_model
@@ -271,6 +272,7 @@ async def plan_journey(
             "DMRC first/last-train lookup failed; serving route without timings: %s",
             trains_result,
         )
+        freshness.do_not_store()
         trains = None
     elif isinstance(trains_result, BaseException):
         raise trains_result

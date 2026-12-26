@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query
 from fastapi.responses import RedirectResponse, Response
 
+from core.cdn import MAP_FILE, MAP_METADATA, cdn
 from routes.map_layout import mount_map_layout
 from schemas.planner import MetroNetwork
 
@@ -37,6 +38,7 @@ FormatQuery = Annotated[
     "/assets",
     response_model=MapAssetListResponse,
     summary="List all discovered map assets",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Reads DMRC frontend `asset-manifest.json` and returns all detected map "
         "assets for network, airport-express, and rapid-metro families."
@@ -52,6 +54,7 @@ async def list_map_assets_route() -> MapAssetListResponse:
     "/assets/{asset_id}",
     response_model=MapAsset,
     summary="Get map asset by id",
+    dependencies=[cdn(MAP_METADATA)],
     description="Return metadata for a discovered map asset identifier.",
 )
 async def get_map_asset_route(
@@ -66,6 +69,7 @@ async def get_map_asset_route(
     "/{family}/assets",
     response_model=MapAssetListResponse,
     summary="List map assets by family",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Returns map assets for a specific family and optional format filter "
         "(`image`, `pdf`, `any`)."
@@ -87,6 +91,7 @@ async def list_map_assets_by_family_route(
     "/{family}",
     response_model=MapAssetByFormatResponse,
     summary="Resolve primary map assets for a family",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Returns the primary image and PDF candidates for a map family. "
         "For families that currently expose only image, `pdf` is null."
@@ -103,6 +108,7 @@ async def get_primary_maps_route(family: FamilyPath) -> MapAssetByFormatResponse
     response_class=RedirectResponse,
     status_code=307,
     summary="Redirect to map file URL",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Resolves a map asset by family+format and issues an HTTP redirect to "
         "the original DMRC static file URL."
@@ -125,6 +131,7 @@ async def download_map_redirect_route(
     "/{family}/file",
     response_class=Response,
     summary="Proxy map file bytes",
+    dependencies=[cdn(MAP_FILE)],
     description=(
         "Downloads a resolved map file from DMRC and returns raw bytes from this "
         "API with correct content-type and content-disposition headers."
@@ -156,7 +163,6 @@ async def download_map_file_route(
         media_type=media_type,
         headers={
             "Content-Disposition": f'{disposition}; filename="{filename}"',
-            "Cache-Control": "public, max-age=86400",
             "X-Content-Type-Options": "nosniff",
         },
     )

@@ -238,13 +238,15 @@ class CrossNetworkPlanTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(planner, "_plan_on_network", side_effect=fake_ride) as call:
             plan = await planner.plan_journey(from_station_code="AIIMS", to_station_code="A12")
-            cached = await planner.plan_journey(from_station_code="AIIMS", to_station_code="A12")
+            self.assertEqual(call.await_count, 8)
+            # The link that failed may have been the fastest, so ask again.
+            again = await planner.plan_journey(from_station_code="AIIMS", to_station_code="A12")
+            self.assertEqual(call.await_count, 16)
 
-        self.assertEqual(call.await_count, 8)
         self.assertEqual(plan.legs[1].from_station_code, "NBAA")
         self.assertEqual(plan.legs[1].to_station_code, "A04")
         self.assertEqual(plan.total_time, "60 min")
-        self.assertEqual(plan, cached)
+        self.assertEqual(plan, again)
 
 
 if __name__ == "__main__":

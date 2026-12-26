@@ -4,10 +4,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query
 
+from core.cdn import CATALOG, cdn
 from schemas.station import StationDetail, StationSearchResult
 from services.nmrc.station import get_station_detail, search_stations
 
-router = APIRouter(prefix="/stations", tags=["nmrc"])
+router = APIRouter(
+    prefix="/stations", tags=["nmrc"], dependencies=[cdn(CATALOG)]
+)
 
 
 @router.get(
