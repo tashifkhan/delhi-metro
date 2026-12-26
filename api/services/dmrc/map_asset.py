@@ -313,11 +313,3 @@ async def download_asset(asset: MapAsset) -> tuple[bytes, dict[str, str]]:
 
         _download_cache[asset.source_path] = (now, content, dict(headers))
         return content, headers
-
-
-async def download_asset_by_id(asset_id: str) -> tuple[MapAsset, bytes, dict[str, str]]:
-    """Download a map asset by identifier and return metadata + raw bytes."""
-
-    asset = await get_asset_by_id(asset_id)
-    content, headers = await download_asset(asset)
-    return asset, content, headers

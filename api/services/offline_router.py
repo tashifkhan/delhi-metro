@@ -8,7 +8,6 @@ from typing import Literal
 from schemas.journey import RouteStrategy
 
 State = tuple[str, str]  # Pattern ID and network-qualified station key.
-Cost = tuple[float, float, float]
 
 
 def pattern_pairs(pattern: dict) -> list[tuple[str, str]]:
