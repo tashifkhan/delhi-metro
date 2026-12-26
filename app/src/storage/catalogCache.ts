@@ -23,9 +23,18 @@ import type { MapAssetByFormatResponse } from '../types/maps';
  */
 export interface Cached<T> {
   data: T;
+  /** When the network gave this answer. */
   savedAt: number;
-  /** True when this answer came from storage because the network failed. */
+  /** True when the network failed and this is an earlier answer. */
   fromCache: boolean;
+}
+
+/**
+ * The answer already on screen, after a refresh failed. It stays, since nothing
+ * newer exists, but it is now a saved copy from `savedAt` and has to say so.
+ */
+export function asSavedCopy<T>(shown: Cached<T>): Cached<T> {
+  return { ...shown, fromCache: true };
 }
 
 /**
@@ -53,10 +62,8 @@ async function readThrough<T>(
     }
     return { data, savedAt, fromCache: false };
   } catch (error) {
-    // A failed refresh must not replace a live copy with the stored one: that
-    // would stamp the screen as offline while the newer data is still in
-    // memory. The stored document only stands in when there is nothing else.
-    if (shown && !shown.fromCache) return shown;
+    // Nothing in storage is newer than a live answer still in memory.
+    if (shown && !shown.fromCache) return asSavedCopy(shown);
 
     let stored: { payload: T; savedAt: number } | null = null;
     try {

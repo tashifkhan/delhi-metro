@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import { catalogCache, type Cached } from '../storage/catalogCache';
+import { asSavedCopy, catalogCache, type Cached } from '../storage/catalogCache';
 import { asSearchResult, toStoredStation } from '../storage/stationCatalog';
 import { popularRoutesRepository } from '../storage/popularRoutesRepository';
 import { stationSearchCacheRepository } from '../storage/stationSearchCacheRepository';
@@ -113,14 +113,15 @@ export class DmrcService {
 
     const lines: MetroLine[] = [];
     let fromCache = false;
-    let savedAt = 0;
+    // The merged list is as old as its oldest part.
+    let savedAt = Date.now();
     for (const [index, result] of results.entries()) {
       if (result.status === 'fulfilled') {
         lines.push(
           ...result.value.data.map((line) => ({ ...line, network: order[index] })),
         );
         fromCache = fromCache || result.value.fromCache;
-        savedAt = Math.max(savedAt, result.value.savedAt);
+        savedAt = Math.min(savedAt, result.value.savedAt);
       }
     }
 
@@ -282,34 +283,29 @@ export class DmrcService {
    * Plan a journey, keeping the last successful plan for this route.
    *
    * A journey time is a "what if I leave later" question, and a stored answer
-   * to it would be about a moment that has passed, so those stay live. Every
-   * other plan is stored and returned again when the network fails.
+   * to it would be about a moment that has passed, so those are never stored.
+   * Every other plan is, and comes back when the network fails.
    */
   async planJourneyWithLocalCache(
     request: PlanJourneyRequest,
     shown?: Cached<PlannedJourney>,
   ): Promise<Cached<PlannedJourney>> {
-    if (request.journeyTime) {
-      const plan = await this.planJourney(request);
-      return { data: plan, savedAt: Date.now(), fromCache: false };
-    }
-
     const scope = request.scope ?? request.network ?? 'dmrc';
     try {
       const plan = await this.planJourney(request);
       const savedAt = Date.now();
-      await popularRoutesRepository.savePlannedJourney(
-        request.fromStationCode,
-        request.toStationCode,
-        request.strategy,
-        plan,
-        scope,
-      );
+      if (!request.journeyTime) {
+        await popularRoutesRepository
+          .savePlannedJourney(request.fromStationCode, request.toStationCode, request.strategy, plan, scope)
+          // A failed write must not turn a good plan into an old one.
+          .catch(() => undefined);
+      }
       return { data: plan, savedAt, fromCache: false };
     } catch (error) {
       // Keep the plan already on screen rather than swapping in an older
-      // stored one and calling it offline.
-      if (shown && !shown.fromCache) return shown;
+      // stored one.
+      if (shown && !shown.fromCache) return asSavedCopy(shown);
+      if (request.journeyTime) throw error;
 
       const cached = await popularRoutesRepository.getPlannedJourney(
         request.fromStationCode,

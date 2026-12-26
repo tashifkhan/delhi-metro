@@ -29,8 +29,9 @@ export function withFields<Q extends object, F extends object>(query: Q, fields:
 /**
  * Run a catalog query and hand screens the payload, not the cache envelope.
  *
- * `isOfflineCopy` is true only when the payload was served from storage
- * because the network failed. Screens use it to say the copy may be old.
+ * `isOfflineCopy` is true when the network failed and the payload is an earlier
+ * answer, from storage or still in memory. Screens use it to say the copy may
+ * be old.
  */
 export function useCachedQuery<T>(
   options: Omit<Parameters<typeof useQuery<Cached<T>>>[0], 'queryFn'> & {
@@ -74,6 +75,8 @@ export function useCachedQuery<T>(
   return withFields(query, {
     data: query.data?.data,
     isOfflineCopy: query.data?.fromCache === true,
+    /** When the network gave this answer. `dataUpdatedAt` also moves when a refresh fails. */
+    savedAt: query.data?.savedAt ?? null,
   });
 }
 
