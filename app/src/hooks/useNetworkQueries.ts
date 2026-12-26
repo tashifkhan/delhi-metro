@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { LINE_BY_CODE, STATION_BY_CODE } from '../components/map/networkData';
@@ -117,8 +117,10 @@ export function useJourneyPlanCachedQuery(
     // and refetches as soon as a connection is back. A live plan keeps the
     // short window it had before.
     staleTime: (query) => (query.state.data?.fromCache ? 0 : 2 * 60_000),
-    // Keep the last strategy's plan on screen while the other strategy loads.
-    placeholderData: keepPreviousData,
+    // The plan on screen stays while another strategy or time loads. For other
+    // stations it would put the old trip's fare under the new trip's name.
+    placeholderData: (previous, query) =>
+      query?.queryKey[2] === fromStationCode && query.queryKey[3] === toStationCode ? previous : undefined,
   });
 
   return withFields(query, {

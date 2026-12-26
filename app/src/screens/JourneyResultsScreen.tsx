@@ -385,7 +385,7 @@ export function JourneyResultsScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {savedAt !== null && !isPlaceholderData ? <OfflineNote message={savedLabel} /> : null}
+        {savedAt !== null ? <OfflineNote message={savedLabel} /> : null}
 
         {/* Headline. Each station name opens the picker to change it. */}
         <Reveal index={0} replayOnFocus={false}>

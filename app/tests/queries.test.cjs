@@ -40,7 +40,6 @@ function loadQueries({ stations, lines } = {}) {
       useQuery,
       useQueryClient: () => ({ getQueryData: () => undefined }),
       hashKey: JSON.stringify,
-      keepPreviousData: null,
     },
     '../di/DIContext': { useDI: () => ({ dmrcService: {} }) },
     '../network': { useMetroNetwork: () => ({ network: 'dmrc' }) },
