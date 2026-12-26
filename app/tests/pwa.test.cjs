@@ -160,7 +160,7 @@ function loadWorker() {
       clients: { claim: async () => {} },
     },
     caches,
-    fetch: async () => ({ ok: true, clone: () => ({}), from: 'network' }),
+    fetch: async () => ({ ok: true, headers: new Headers(), clone: () => ({ text: async () => '' }), from: 'network' }),
     URL,
     Request: class {
       constructor(url) {
@@ -177,7 +177,7 @@ function loadWorker() {
     /** Returns what the worker answered with, or null if it stood aside. */
     handle(request) {
       let responded = null;
-      handlers.fetch({ request, respondWith: (value) => responded = value });
+      handlers.fetch({ request, respondWith: (value) => responded = value, waitUntil: () => {} });
       return responded;
     },
   };
@@ -216,7 +216,7 @@ test('non-GET requests and other origins are left alone', () => {
 test('hashed bundles come from the cache, navigations from the network', async () => {
   const worker = loadWorker();
   const bundle = `${worker.origin}/_expo/static/js/web/index-abc123.js`;
-  worker.stored.set(bundle, { from: 'cache' });
+  worker.stored.set(bundle, { from: 'cache', ok: true, headers: new Headers({ 'content-type': 'text/javascript' }) });
 
   const asset = await worker.handle({ method: 'GET', mode: 'no-cors', url: bundle });
   assert.equal(asset.from, 'cache');
@@ -225,50 +225,243 @@ test('hashed bundles come from the cache, navigations from the network', async (
   assert.equal(page.from, 'network');
 });
 
-test('an offline navigation falls back to the cached shell', async () => {
-  const worker = loadWorker();
-  worker.stored.set('/', { from: 'shell' });
+/**
+ * A worker over real cache contents. `released` is what an earlier version left
+ * behind, by cache name. `online` maps a path to its body, and anything not in
+ * it fails the way a dropped connection does.
+ */
+function workerOver(released, online) {
+  const origin = 'https://ncr-metro.tashif.codes';
+  const stores = new Map(Object.entries(released).map(([name, files]) => [name, new Map(Object.entries(files))]));
+  const pathOf = (request) => new URL(request.url ?? request, origin).pathname;
+  const reply = (body) => ({
+    ok: true,
+    body,
+    headers: new Headers({ 'content-type': body.startsWith('<') ? 'text/html' : 'text/javascript; charset=utf-8' }),
+    text: async () => body,
+    clone: () => reply(body),
+  });
+  const fetched = [];
+  const fetch = async (request) => {
+    fetched.push(pathOf(request));
+    const body = online[pathOf(request)];
+    if (body === undefined) throw new TypeError('Failed to fetch');
+    return reply(body);
+  };
+  const open = async (name) => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const files = stores.get(name);
+    return {
+      match: async (request) => (files.has(pathOf(request)) ? reply(files.get(pathOf(request))) : undefined),
+      put: async (request, response) => void files.set(pathOf(request), await response.text()),
+      add: async (request) => void files.set(pathOf(request), await (await fetch(request)).text()),
+      delete: async (request) => files.delete(pathOf(request)),
+      keys: async () => [...files.keys()].map((path) => ({ url: origin + path })),
+    };
+  };
+  const caches = {
+    open,
+    match: async (request) => {
+      for (const name of stores.keys()) {
+        const hit = await (await open(name)).match(request);
+        if (hit) return hit;
+      }
+      return undefined;
+    },
+    keys: async () => [...stores.keys()],
+    delete: async (name) => stores.delete(name),
+  };
 
-  // Every client-side route is served by the same page, so the cached shell
-  // can answer a deep link that was never opened online.
-  const answer = await offlineNavigate(worker, `${worker.origin}/lines/RED`);
-  assert.equal(answer.from, 'shell');
-});
-
-/** Re-runs the worker with a network that always fails. */
-function offlineNavigate(worker, url) {
-  const stored = worker.stored;
   const handlers = {};
-  const context = {
+  vm.runInNewContext(fs.readFileSync('public/sw.js', 'utf8'), {
     self: {
       addEventListener: (type, handler) => handlers[type] = handler,
-      location: { origin: worker.origin },
+      location: { origin },
       skipWaiting: async () => {},
       clients: { claim: async () => {} },
     },
-    caches: {
-      open: async () => ({ put: async () => {}, add: async () => {} }),
-      match: async (request) => stored.get(request.url ?? request) ?? undefined,
-      keys: async () => [],
-      delete: async () => true,
-    },
-    fetch: async () => {
-      throw new Error('offline');
-    },
+    caches,
+    fetch,
     URL,
     Request: class {
-      constructor(value) {
-        this.url = value;
+      constructor(url) {
+        this.url = url;
       }
     },
-  };
-
-  vm.runInNewContext(fs.readFileSync('public/sw.js', 'utf8'), context);
-
-  let responded = null;
-  handlers.fetch({
-    request: { method: 'GET', mode: 'navigate', url },
-    respondWith: (value) => responded = value,
   });
-  return responded;
+
+  async function ask(path, mode) {
+    const work = [];
+    let answer;
+    handlers.fetch({
+      request: { method: 'GET', mode, url: origin + path },
+      respondWith: (promise) => answer = promise,
+      waitUntil: (promise) => work.push(promise),
+    });
+    const body = await (await answer).text();
+    await Promise.all(work);
+    return body;
+  }
+
+  return {
+    async install() {
+      for (const type of ['install', 'activate']) {
+        const work = [];
+        handlers[type]({ waitUntil: (promise) => work.push(promise) });
+        await Promise.all(work);
+      }
+    },
+    /** The page a browser gets for an address, once everything it set off has settled. */
+    open: (path) => ask(path, 'navigate'),
+    loadScript: (path) => ask(path, 'no-cors'),
+    downloads: (path) => fetched.filter((each) => each === path).length,
+    stored: () => [...stores.values()].flatMap((files) => [...files.keys()]).sort(),
+    goOffline: () => Object.keys(online).forEach((path) => delete online[path]),
+    /** Whether the page would start, or load to nothing because its script is missing. */
+    starts: async (page) => {
+      const bundle = await caches.match(page.match(/src="([^"]+)"/)[1]);
+      return Boolean(bundle) && !bundle.body.startsWith('<');
+    },
+  };
 }
+
+const BUNDLE = (name) => `/_expo/static/js/web/${name}.js`;
+const page = (name) => `<div id="root"></div><script src="${BUNDLE(name)}" defer></script>`;
+const RELEASED = { 'ncr-metro-v1': { '/': page('old'), [BUNDLE('old')]: 'old bundle' } };
+
+test('the first visit stores everything the app needs to open offline', async () => {
+  const worker = workerOver({}, { '/': page('new'), [BUNDLE('new')]: 'new bundle' });
+  await worker.install();
+  worker.goOffline();
+  const shown = await worker.open('/station/RCK');
+  assert.equal(shown, page('new'));
+  assert.ok(await worker.starts(shown), 'the shell is stored without its bundle');
+});
+
+test('an update stores the new shell with its bundle and keeps the old bundle', async () => {
+  const worker = workerOver(RELEASED, { '/': page('new'), [BUNDLE('new')]: 'new bundle' });
+  await worker.install();
+  worker.goOffline();
+  const shown = await worker.open('/');
+  assert.equal(shown, page('new'));
+  assert.ok(await worker.starts(shown));
+  // A page opened before the update may still be on screen and need this.
+  assert.ok(await worker.starts(page('old')), 'activating deleted the bundle of a page still open');
+});
+
+test('an update that loses signal halfway keeps the old app working', async () => {
+  const worker = workerOver(RELEASED, { '/': page('new') });
+  await worker.install();
+  worker.goOffline();
+  const shown = await worker.open('/');
+  assert.equal(shown, page('old'));
+  assert.ok(await worker.starts(shown));
+});
+
+test('a new version that loses signal before its bundle arrives leaves the old one working', async () => {
+  const worker = workerOver(RELEASED, { '/': page('new'), '/lines': page('new') });
+  for (const path of ['/', '/lines']) assert.equal(await worker.open(path), page('new'));
+  worker.goOffline();
+  for (const path of ['/', '/lines', '/station/RCK']) {
+    const shown = await worker.open(path);
+    assert.equal(shown, page('old'), path);
+    assert.ok(await worker.starts(shown), `${path} opens to nothing`);
+  }
+});
+
+test('a deploy that leaves sw.js alone still reaches the stored shell, with one bundle download', async () => {
+  const worker = workerOver(RELEASED, { '/': page('new'), '/lines': page('new'), [BUNDLE('new')]: 'new bundle' });
+  assert.equal(await worker.open('/lines'), page('new'));
+  assert.equal(worker.downloads(BUNDLE('new')), 0, 'the worker fetched the bundle the page is about to ask for');
+  await worker.loadScript(BUNDLE('new'));
+  await worker.loadScript(BUNDLE('new'));
+  assert.equal(worker.downloads(BUNDLE('new')), 1);
+  worker.goOffline();
+  assert.equal(await worker.open('/'), page('new'));
+});
+
+test('a page stored in place of a bundle is replaced, not trusted', async () => {
+  // Until now a missing file was answered with the front page and a 200, and
+  // the released worker kept that as the script.
+  const poisoned = () => ({ 'ncr-metro-v1': { '/': page('new'), [BUNDLE('new')]: page('new') } });
+  const online = () => ({ '/': page('new'), [BUNDLE('new')]: 'new bundle' });
+
+  const updated = workerOver(poisoned(), online());
+  await updated.install();
+  updated.goOffline();
+  assert.ok(await updated.starts(await updated.open('/')), 'installing left HTML where the bundle should be');
+
+  const visited = workerOver(poisoned(), online());
+  await visited.open('/');
+  assert.equal(await visited.loadScript(BUNDLE('new')), 'new bundle');
+  visited.goOffline();
+  assert.ok(await visited.starts(await visited.open('/')));
+});
+
+test('HTML that arrives in place of a bundle is not stored, and neither is the shell that needs it', async () => {
+  const worker = workerOver(RELEASED, { '/': page('new'), [BUNDLE('new')]: page('new') });
+  await worker.install();
+  await worker.open('/');
+  await worker.loadScript(BUNDLE('new'));
+  assert.deepEqual(worker.stored(), ['/', BUNDLE('old')]);
+  worker.goOffline();
+  assert.equal(await worker.open('/'), page('old'));
+});
+
+test('a font or a second script the shell loads is stored with it', async () => {
+  // Icons are a font. Without it an offline page opens with every icon missing.
+  const FONT = '/assets/fonts/Ionicons.abc.ttf';
+  const shell = page('new').replace('<div', `<link rel="preload" href="${FONT}" as="font"><link rel="preload" href="${BUNDLE('screens')}" as="script"><div`);
+  const files = { '/': shell, [BUNDLE('new')]: 'new bundle', [BUNDLE('screens')]: 'more screens' };
+
+  const worker = workerOver({}, { ...files, [FONT]: 'font bytes' });
+  await worker.install();
+  assert.deepEqual(worker.stored(), ['/', BUNDLE('new'), BUNDLE('screens'), FONT].sort());
+
+  const broken = workerOver(RELEASED, { ...files, [FONT]: page('new') });
+  await broken.install();
+  assert.ok(!broken.stored().includes(FONT), 'a page was stored as the font');
+  broken.goOffline();
+  assert.equal(await broken.open('/'), page('old'));
+});
+
+test('pages are not stored one by one, and copies from before are the last resort', async () => {
+  const worker = workerOver(RELEASED, { '/': page('old'), '/lines': page('old') });
+  await worker.open('/lines');
+  assert.deepEqual(worker.stored(), ['/', BUNDLE('old')]);
+
+  const only = workerOver({ 'ncr-metro-v1': { '/map': page('old'), [BUNDLE('old')]: 'old bundle' } }, {});
+  assert.equal(await only.open('/map'), page('old'));
+});
+
+test('a front page the released worker stored without its bundle is passed over', async () => {
+  // The released worker stored `/` as soon as it arrived. Signal then dropped,
+  // before the new bundle and before this worker could store a shell.
+  const left = { '/': page('new'), '/map': page('old'), [BUNDLE('old')]: 'old bundle' };
+  const worker = workerOver({ 'ncr-metro-v1': left }, {});
+  await worker.install();
+  for (const path of ['/', '/map', '/station/RCK']) {
+    const shown = await worker.open(path);
+    assert.equal(shown, page('old'), path);
+    assert.ok(await worker.starts(shown), `${path} opens to nothing`);
+  }
+});
+
+test('a page that cannot start is still shown when there is nothing better', async () => {
+  // Its text is readable, which beats the browser's error page.
+  const worker = workerOver({ 'ncr-metro-v1': { '/': page('new') } }, {});
+  assert.equal(await worker.open('/map'), page('new'));
+});
+
+test('a deploy whose font arrives last still reaches the stored shell', async () => {
+  const FONT = '/assets/fonts/Ionicons.new.ttf';
+  const shell = page('new').replace('<div', `<link rel="later" href="${FONT}"><div`);
+  const online = { '/': shell, [BUNDLE('new')]: 'new bundle', [FONT]: 'font bytes' };
+  const worker = workerOver(RELEASED, online);
+  await worker.open('/');
+  await worker.loadScript(BUNDLE('new'));
+  assert.ok(!worker.stored().includes(FONT));
+  await worker.loadScript(FONT);
+  worker.goOffline();
+  assert.equal(await worker.open('/map'), shell);
+});

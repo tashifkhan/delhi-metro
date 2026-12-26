@@ -1,6 +1,29 @@
+// From core, not native: the Cloudflare Worker reads this file too.
+import { findFocusedRoute, getStateFromPath } from '@react-navigation/core';
 import type { LinkingOptions } from '@react-navigation/native';
 
 import type { RootTabParamList } from './types';
+
+/**
+ * Station and line codes are upper case, and the screens compare them with the
+ * operators' lists. A link typed in lower case has to match too.
+ */
+const upper = (code: string) => code.toUpperCase();
+const stationDetail = { path: 'station/:stationCode', parse: { stationCode: upper } };
+const journeyResults = { path: 'journey/:fromCode/:toCode', parse: { fromCode: upper, toCode: upper } };
+
+/**
+ * React Navigation lets a query parameter replace the path's own, so
+ * `/station/RCK?stationCode=NDI` opened New Delhi. Here the path wins.
+ */
+const parsePath: typeof getStateFromPath = (path, options) => {
+  const state = getStateFromPath(path, options);
+  const pathOnly = getStateFromPath(path.replace(/\?.*$/, ''), options);
+  const route = state && findFocusedRoute(state);
+  const own = pathOnly && findFocusedRoute(pathOnly)?.params;
+  if (route && own) route.params = { ...route.params, ...own };
+  return state;
+};
 
 /**
  * Client-side routes for the web build. Tab switches, pushed pages, and the
@@ -18,14 +41,15 @@ export const navigationLinking: LinkingOptions<RootTabParamList> = {
     'http://localhost:8081',
     'http://localhost:19006',
   ],
+  getStateFromPath: parsePath,
   config: {
     screens: {
       HomeTab: {
         path: '',
         screens: {
           Home: '',
-          JourneyResults: 'journey/:fromCode/:toCode',
-          StationDetail: 'station/:stationCode',
+          JourneyResults: journeyResults,
+          StationDetail: stationDetail,
           Settings: 'settings',
           OfflineData: 'settings/offline',
           Appearance: 'settings/appearance',
@@ -36,7 +60,7 @@ export const navigationLinking: LinkingOptions<RootTabParamList> = {
         path: 'map',
         screens: {
           MetroMap: '',
-          StationDetail: 'station/:stationCode',
+          StationDetail: stationDetail,
         },
       },
       NetworkTab: {
@@ -44,16 +68,16 @@ export const navigationLinking: LinkingOptions<RootTabParamList> = {
         path: 'lines',
         screens: {
           Network: '',
-          LineStations: ':lineCode',
-          StationDetail: 'station/:stationCode',
+          LineStations: { path: ':lineCode', parse: { lineCode: upper } },
+          StationDetail: stationDetail,
         },
       },
       SavedTab: {
         path: 'saved',
         screens: {
           Saved: '',
-          JourneyResults: 'journey/:fromCode/:toCode',
-          StationDetail: 'station/:stationCode',
+          JourneyResults: journeyResults,
+          StationDetail: stationDetail,
         },
       },
       AlertsTab: {

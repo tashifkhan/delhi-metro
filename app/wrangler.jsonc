@@ -8,15 +8,20 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    // React Navigation owns the URL, so any unknown path is a deep link into
-    // the app shell rather than a 404.
-    "not_found_handling": "single-page-application",
+    // A path with no file goes to the Worker, which knows the app's routes: a
+    // real one gets the shell with its own title and text, anything else a 404.
+    // `single-page-application` would answer browser navigations before the
+    // Worker ran, with the same page and a 200 for every address.
+    "not_found_handling": "none",
 
-    // The SPA fallback answers browser navigations (`Sec-Fetch-Mode: navigate`)
-    // before the Worker ever runs, so without this, opening any API or docs URL
-    // in a tab returned the app shell instead. `fetch` from the app was never
-    // affected, which is why it went unnoticed.
-    "run_worker_first": ["/api", "/api/*", "/openapi.json", "/ph/*"]
+    // `/` does have a file, the bare shell, so it has to be listed to get its
+    // title and text. Files under `/_expo` and `/assets` skip the Worker.
+    "run_worker_first": ["/", "/api", "/api/*", "/openapi.json", "/ph/*"]
+  },
+
+  // The deploy's id, which the Worker uses as the ETag of the pages it fills in.
+  "version_metadata": {
+    "binding": "VERSION"
   },
 
   "vars": {

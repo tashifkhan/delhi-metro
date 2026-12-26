@@ -81,6 +81,9 @@ Modules with no meaningful web behaviour have `.web.ts` variants: the storage
 repositories persist to `localStorage` instead of SQLite, and the map saves
 through a browser download instead of `expo-media-library`.
 
+The Worker also gives each page its own title, description and text, and
+answers 404 for addresses the app does not have. See `docs/seo.md`.
+
 The build is also an installable PWA. The manifest, service worker and icons
 live in `public/`, and the install and download rows in
 `src/components/web/GetTheApp.tsx`. See `docs/pwa.md`.

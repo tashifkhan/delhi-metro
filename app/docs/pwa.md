@@ -21,7 +21,8 @@ link and the Apple meta tags are declared there by hand.
 
 Keep `%WEB_TITLE%`, `%LANG_ISO_CODE%` and the `#root` element in it. Without
 the first two the exporter has nothing to substitute. Without `#root` the page
-loads and renders nothing.
+loads and renders nothing. The Worker also looks for the title, the description
+and `#root` when it fills in a page, see `docs/seo.md`.
 
 ## Installing
 
@@ -42,9 +43,17 @@ A browser will not offer an install without a worker that handles fetches. This
 one caches by what a response is worth offline.
 
 - `/_expo/static/*`, `/assets/*` and `/icons/*` come from the cache first. They
-  are content-hashed, so a hit is always the right file.
-- Navigations go to the network first and fall back to the cached shell. Every
-  client-side route is the same page, so one cached copy answers all of them.
+  are content-hashed, so a hit is the right file once its type checks out. A
+  missing file used to be answered with the front page and a 200, and old caches
+  may hold that as a script. The worker drops such an entry and fetches again.
+- Navigations go to the network and are not stored. Offline, the stored copy of
+  `/` answers all of them, since every client-side route runs the same app. A
+  small script in that copy drops the front page's text when the address is
+  another page.
+- That copy is refreshed on install and after each page load, and only once every
+  script and font it names is stored. If the signal drops halfway through a new
+  version, the previous one keeps working. Only an install downloads files for
+  this. Otherwise the page's own downloads are used.
 - `/api/*` is never cached and never intercepted. The app keeps its own copy
   of the catalogs and the journeys it already planned, and says on screen
   when it is showing that copy. A cached response here would arrive with a
@@ -55,8 +64,9 @@ worker holding a dev bundle outlives the session that created it.
 `bun run preview:web` serves the real export through Wrangler on 8787 and does
 register, so test installing there.
 
-Bump `CACHE` in `public/sw.js` when the caching rules change. The activate
-handler deletes every cache whose name no longer matches.
+Do not rename `CACHE` in `public/sw.js` when the caching rules change. The
+activate handler deletes every cache with another name, bundles included, and
+anyone who goes offline before the next page load is left with a blank app.
 
 ## Icons
 
