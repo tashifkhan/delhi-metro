@@ -46,3 +46,15 @@ test('the first web download has no terrain, Reanimated or gesture handler', () 
   assert.ok(seen.has(path.resolve('src/navigation/screens.web.tsx')), 'the walk never reached the navigators');
   assert.deepEqual(found, []);
 });
+
+test('the exported page names the files it loads later, once each', () => {
+  const { listChunks } = require('../scripts/list-web-chunks.cjs');
+  const html = '<head></head><body><script src="/_expo/static/js/web/index-1.js" defer></script></body>';
+  const files = ['/_expo/static/js/web/index-1.js', '/_expo/static/js/web/laterScreens-2.js'];
+  const listed = listChunks(html, files);
+
+  // How `public/sw.js` finds what to store with the page.
+  const stored = [...listed.matchAll(/(?:src|href)="(\/_expo\/static\/[^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(stored, ['/_expo/static/js/web/laterScreens-2.js', '/_expo/static/js/web/index-1.js']);
+  assert.equal(listChunks(listed, files), listed);
+});
