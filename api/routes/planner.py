@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from core.cdn import PLAN, cdn
 from schemas.journey import RouteStrategy
 from schemas.planner import JourneySource, MetroNetwork, PlannedJourney
 from services.planner import plan_journey
@@ -16,6 +17,7 @@ router = APIRouter(prefix="/journeys", tags=["planner"])
     "/plan",
     response_model=PlannedJourney,
     summary="Plan a journey",
+    dependencies=[cdn(PLAN)],
     description=(
         "Plans one Metro journey and returns a single normalized payload. The "
         "Delhi Metro Sarthi planner answers by default and adds platform, "

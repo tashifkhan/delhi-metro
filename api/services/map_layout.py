@@ -25,9 +25,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
-
-from PIL import Image
+from typing import TYPE_CHECKING, Any
 
 from clients import gemini
 from core.catalog import get_catalog
@@ -47,12 +45,10 @@ from services.dmrc import map_asset as dmrc_maps
 from services.nmrc import map_asset as nmrc_maps
 from services.nmrc.data import STATIONS as NMRC_STATIONS
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from PIL import Image
 
-# Operator map images are trusted and already capped by
-# `map_download_max_bytes`. The full DMRC map is 16237 x 14438, which trips
-# Pillow's decompression-bomb guard.
-Image.MAX_IMAGE_PIXELS = None
+logger = logging.getLogger(__name__)
 
 TILE_OVERLAP = 0.12
 MAX_PARALLEL_TILES = 4
@@ -322,6 +318,13 @@ def _open_scaled(content: bytes, tile_px: int) -> tuple[Image.Image, int, int]:
     Gemini can't read more detail than ~tile_px per tile anyway, so a map far
     bigger than a 4 x 4 grid of tiles is decoded at 1/2, 1/4 or 1/8 size.
     """
+
+    from PIL import Image  # Only a changed map gets this far.
+
+    # Operator map images are trusted and already capped by
+    # `map_download_max_bytes`. The full DMRC map is 16237 x 14438, which trips
+    # Pillow's decompression-bomb guard.
+    Image.MAX_IMAGE_PIXELS = None
 
     image = Image.open(io.BytesIO(content))
     original = image.size

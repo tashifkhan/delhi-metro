@@ -5,15 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections import OrderedDict
 from datetime import datetime
 from itertools import product
-from time import monotonic
 
+from core import freshness
 from core.catalog import resolve_station as resolve_dmrc_station
 from core.catalog import to_legacy_code
 from core.config import settings
 from core.errors import ApiRequestError, UpstreamApiError
+from core.upstream_cache import UpstreamCache
 from schemas.journey import RouteStrategy
 from schemas.planner import (
     FareClass,
@@ -38,6 +38,7 @@ from services.smart_card import (
     combined_card_fare,
     is_airport_leg,
     local_departure,
+    next_fare_change,
     smart_card_fare,
 )
 from services.nmrc.catalog import get_station_catalog as get_nmrc_catalog
@@ -153,6 +154,7 @@ async def _plan_on_dmrc(
             exc,
         )
         fallback_reason = str(exc)
+        freshness.do_not_store()
 
     plan = await dmrc_planner.plan_journey(
         from_station_code=from_station_code,
@@ -219,10 +221,12 @@ def _interchange_station(
     )
 
 
-_CROSS_TTL_SECONDS = 300
-_CROSS_CACHE_LIMIT = 256
-_cross_cache: OrderedDict[tuple, tuple[float, PlannedJourney]] = OrderedDict()
-_cross_pending: dict[tuple, asyncio.Task] = {}
+# One of these plans asks up to eight upstream questions. One with a fallback leg,
+# or that couldn't compare every walking link, isn't kept, and a failed one is
+# tried again on the next request.
+_cross_plans = UpstreamCache[PlannedJourney](
+    live=True, ttl=freshness.PLAN_SECONDS, retry_after=0, maxsize=256
+)
 
 
 async def _plan_on_network(
@@ -234,6 +238,10 @@ async def _plan_on_network(
     exclude_airport_line: bool,
     source: JourneySource | None,
 ) -> PlannedJourney:
+    if journey_time is None:
+        # Priced for right now, so the plan can't outlive the current fare period.
+        now = local_departure(None)
+        freshness.expires_in((next_fare_change(now) - now).total_seconds())
     kwargs = {
         "from_station_code": origin,
         "to_station_code": destination,
@@ -278,27 +286,21 @@ async def _plan_cross_network(
         _canonical_code(from_station_code, from_network),
         _canonical_code(to_station_code, to_network),
     )
-    departure = local_departure(journey_time)
     key = (
         from_network,
         from_code,
         to_network,
         to_code,
         strategy,
-        departure.replace(second=0, microsecond=0)
+        local_departure(journey_time).replace(second=0, microsecond=0)
         if journey_time is not None
-        else departure.replace(minute=0, second=0, microsecond=0),
+        else None,
         exclude_airport_line,
         source,
         settings.sarthi_enabled,
     )
-    cached = _cross_cache.get(key)
-    if cached and monotonic() < cached[0]:
-        _cross_cache.move_to_end(key)
-        return cached[1]
-
-    async def compute() -> PlannedJourney:
-        plan = await _find_fastest(
+    return await _cross_plans.get(
+        lambda: _find_fastest(
             from_code,
             to_code,
             from_network,
@@ -307,25 +309,9 @@ async def _plan_cross_network(
             journey_time,
             exclude_airport_line,
             source,
-        )
-        _cross_cache[key] = (monotonic() + _CROSS_TTL_SECONDS, plan)
-        _cross_cache.move_to_end(key)
-        if len(_cross_cache) > _CROSS_CACHE_LIMIT:
-            _cross_cache.popitem(last=False)
-        return plan
-
-    task = _cross_pending.get(key)
-    if task is None:
-        task = asyncio.create_task(compute())
-        _cross_pending[key] = task
-
-        def clear_pending(finished: asyncio.Task) -> None:
-            _cross_pending.pop(key, None)
-            if not finished.cancelled():
-                finished.exception()
-
-        task.add_done_callback(clear_pending)
-    return await asyncio.shield(task)
+        ),
+        key,
+    )
 
 
 async def _find_fastest(
@@ -495,6 +481,8 @@ async def _find_fastest(
             outcome, (ApiRequestError, UpstreamApiError)
         ):
             raise outcome
+        if isinstance(outcome, UpstreamApiError):
+            freshness.do_not_store()  # A faster link may be the one that failed.
     plans = [outcome for outcome in outcomes if not isinstance(outcome, BaseException)]
     if plans:
         return min(plans, key=lambda item: item[0])[1]

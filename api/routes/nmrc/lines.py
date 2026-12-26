@@ -4,12 +4,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path
 
+from core.cdn import CATALOG, cdn
 from schemas.line import MetroLine
 from schemas.station import StationByLineItem
 from services.nmrc.catalog import list_lines
 from services.nmrc.station import stations_by_line
 
-router = APIRouter(prefix="/lines", tags=["nmrc"])
+router = APIRouter(prefix="/lines", tags=["nmrc"], dependencies=[cdn(CATALOG)])
 
 
 @router.get(

@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from clients.frontend import frontend_client
+from core import freshness
 from core.errors import ApiRequestError, UpstreamApiError
+from core.per_loop import PerLoop
+from core.upstream_cache import UpstreamCache
 from schemas.map_asset import (
     MapAsset,
     MapAssetByFormatResponse,
@@ -54,10 +57,14 @@ _PATTERNS: tuple[_MapPattern, ...] = (
 )
 
 _CACHE_TTL_SECONDS = 15 * 60
-_asset_cache: tuple[float, MapAssetListResponse] | None = None
+# DMRC's full map is a 9 MB JPEG and a 6 MB PDF. The CDN keeps those for a day,
+# so only the small previews stay in this process.
+_MAX_CACHED_DOWNLOAD_BYTES = 1024 * 1024
+_assets = UpstreamCache[MapAssetListResponse](
+    ttl=_CACHE_TTL_SECONDS, stale_for=24 * 60 * 60
+)
 _download_cache: dict[str, tuple[float, bytes, dict[str, str]]] = {}
-_cache_lock: asyncio.Lock | None = None
-_cache_lock_loop_id: int | None = None
+_download_lock = PerLoop(asyncio.Lock)
 
 _ALLOWED_CONTENT_TYPES: dict[MapAssetType, frozenset[str]] = {
     MapAssetType.IMAGE: frozenset(
@@ -70,18 +77,6 @@ _ALLOWED_CONTENT_TYPES: dict[MapAssetType, frozenset[str]] = {
     ),
     MapAssetType.PDF: frozenset({"application/pdf"}),
 }
-
-
-def _get_cache_lock() -> asyncio.Lock:
-    """Return a map-cache lock bound to the current event loop."""
-
-    global _cache_lock, _cache_lock_loop_id
-
-    loop_id = id(asyncio.get_running_loop())
-    if _cache_lock is None or _cache_lock_loop_id != loop_id:
-        _cache_lock = asyncio.Lock()
-        _cache_lock_loop_id = loop_id
-    return _cache_lock
 
 
 def _pick_file_type(path: str) -> MapAssetType | None:
@@ -130,46 +125,45 @@ def _stable_rank(path: str) -> int:
 
 async def _discover_map_assets() -> MapAssetListResponse:
     files = await frontend_client.get_asset_files()
-    assets: list[MapAsset] = []
-    seen_paths: set[str] = set()
-
+    patterns: dict[str, _MapPattern] = {}
     for source_key, source_path in files.items():
-        lowered_blob = f"{source_key} {source_path}".lower()
-        file_type = _pick_file_type(source_path)
-        if file_type is None:
+        if _pick_file_type(source_path) is None:
+            continue
+        blob = f"{source_key} {source_path}".lower()
+        for pattern in _PATTERNS:
+            if any(_matches_token(blob, token) for token in pattern.tokens):
+                patterns.setdefault(source_path, pattern)
+
+    heads = await asyncio.gather(*(frontend_client.head(path) for path in patterns))
+    failed = [status for status, _, _ in heads if status >= 400]
+    if failed:
+        if len(failed) == len(heads):
+            raise UpstreamApiError("DMRC map files could not be checked", failed[0])
+        freshness.do_not_store()  # The missing ones may be back in a moment.
+    assets: list[MapAsset] = []
+    for (source_path, pattern), (status, headers, url) in zip(
+        patterns.items(), heads, strict=True
+    ):
+        if status >= 400:
             continue
 
-        for pattern in _PATTERNS:
-            if not any(_matches_token(lowered_blob, token) for token in pattern.tokens):
-                continue
-
-            if source_path in seen_paths:
-                continue
-
-            status, headers, url = await frontend_client.head(source_path)
-            if status >= 400:
-                continue
-
-            size_raw = headers.get("content-length")
-            size_value = int(size_raw) if size_raw and size_raw.isdigit() else None
-
-            asset_id = (
-                f"{pattern.family.value}:{file_type.value}:"
-                f"{PurePosixPath(source_path).name}"
+        file_type = _pick_file_type(source_path)
+        size_raw = headers.get("content-length")
+        assets.append(
+            MapAsset(
+                id=(
+                    f"{pattern.family.value}:{file_type.value}:"
+                    f"{PurePosixPath(source_path).name}"
+                ),
+                family=pattern.family,
+                file_type=file_type,
+                display_name=f"{pattern.label} - {_clean_name(source_path)}",
+                source_path=source_path,
+                url=url,
+                content_type=headers.get("content-type"),
+                content_length=int(size_raw) if size_raw and size_raw.isdigit() else None,
             )
-            assets.append(
-                MapAsset(
-                    id=asset_id,
-                    family=pattern.family,
-                    file_type=file_type,
-                    display_name=f"{pattern.label} - {_clean_name(source_path)}",
-                    source_path=source_path,
-                    url=url,
-                    content_type=headers.get("content-type"),
-                    content_length=size_value,
-                )
-            )
-            seen_paths.add(source_path)
+        )
 
     assets.sort(
         key=lambda item: (
@@ -186,27 +180,7 @@ async def _discover_map_assets() -> MapAssetListResponse:
 async def list_map_assets() -> MapAssetListResponse:
     """Return cached map assets, refreshing metadata at most once per TTL."""
 
-    global _asset_cache
-
-    now = time.monotonic()
-    if _asset_cache and now - _asset_cache[0] < _CACHE_TTL_SECONDS:
-        return _asset_cache[1].model_copy(deep=True)
-
-    async with _get_cache_lock():
-        now = time.monotonic()
-        if _asset_cache and now - _asset_cache[0] < _CACHE_TTL_SECONDS:
-            return _asset_cache[1].model_copy(deep=True)
-
-        stale = _asset_cache
-        try:
-            result = await _discover_map_assets()
-        except UpstreamApiError:
-            if stale is not None:
-                return stale[1].model_copy(deep=True)
-            raise
-
-        _asset_cache = (now, result)
-        return result.model_copy(deep=True)
+    return await _assets.get(_discover_map_assets)
 
 
 async def list_map_assets_by_family(
@@ -293,7 +267,7 @@ async def download_asset(asset: MapAsset) -> tuple[bytes, dict[str, str]]:
     if cached and now - cached[0] < _CACHE_TTL_SECONDS:
         return cached[1], dict(cached[2])
 
-    async with _get_cache_lock():
+    async with _download_lock.get():
         now = time.monotonic()
         for path, item in list(_download_cache.items()):
             if now - item[0] >= _CACHE_TTL_SECONDS:
@@ -311,7 +285,8 @@ async def download_asset(asset: MapAsset) -> tuple[bytes, dict[str, str]]:
                 f"Unexpected map asset content-type '{content_type or 'missing'}'"
             )
 
-        _download_cache[asset.source_path] = (now, content, dict(headers))
+        if len(content) <= _MAX_CACHED_DOWNLOAD_BYTES:
+            _download_cache[asset.source_path] = (now, content, dict(headers))
         return content, headers
 
 

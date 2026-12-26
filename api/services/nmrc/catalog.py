@@ -8,10 +8,10 @@ unavailable.
 from __future__ import annotations
 
 import logging
-import time
 
 from clients.nmrc import nmrc_client
 from core.errors import ApiRequestError, UpstreamApiError
+from core.upstream_cache import UpstreamCache
 from schemas.line import MetroLine, StationLineBadge
 from services.nmrc.data import (
     AQUA_COLOR,
@@ -29,7 +29,13 @@ JOURNEY_PATH = "/Passenger-Information/Journey-Planner-and-Fares"
 
 CACHE_TTL_SECONDS = 15 * 60
 
-_station_cache: tuple[float, tuple[NmrcStation, ...]] | None = None
+# While the site is down, journeys use the last names read from it, or the
+# checked-in ones, and only one request per TTL waits to find out it's still down.
+_stations = UpstreamCache[tuple[NmrcStation, ...]](
+    ttl=CACHE_TTL_SECONDS,
+    stale_for=24 * 60 * 60,
+    retry_after=CACHE_TTL_SECONDS,
+)
 
 
 def aqua_line() -> MetroLine:
@@ -93,21 +99,19 @@ def _with_live_names(options: list[tuple[int, str]]) -> tuple[NmrcStation, ...]:
 async def get_station_catalog() -> tuple[NmrcStation, ...]:
     """Return the station catalog, refreshed from the live planner page."""
 
-    global _station_cache
+    try:
+        return await _stations.get(_fetch_stations)
+    except UpstreamApiError:
+        return STATIONS
 
-    now = time.monotonic()
-    if _station_cache and now - _station_cache[0] < CACHE_TTL_SECONDS:
-        return _station_cache[1]
 
+async def _fetch_stations() -> tuple[NmrcStation, ...]:
     try:
         page = await nmrc_client.get_text(JOURNEY_PATH)
-        stations = _with_live_names(parse_station_options(page))
+        return _with_live_names(parse_station_options(page))
     except (UpstreamApiError, ValueError) as exc:
-        logger.warning("Using checked-in NMRC station catalog: %s", exc)
-        stations = STATIONS
-
-    _station_cache = (now, stations)
-    return stations
+        logger.warning("NMRC station catalog was not refreshed: %s", exc)
+        raise UpstreamApiError("NMRC station catalog is unavailable") from exc
 
 
 def resolve_station(code: str, stations: tuple[NmrcStation, ...]) -> NmrcStation:

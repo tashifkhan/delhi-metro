@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from clients.ncrtc import ROOT, ncrtc_client
 from core.errors import ApiRequestError, UpstreamApiError
+from core.freshness import NOTICE_SECONDS
 from schemas.common import AssetImage
 from schemas.notification import NCRTCPassengerNotification, PassengerNotificationDetail
 from services.ncrtc.catalog import JOURNEY
@@ -37,14 +38,17 @@ async def _notices():
     paths = ("web/notifications", "app-banners", "statics/news")
     snapshots = await asyncio.gather(
         *(
-            ncrtc_client.get(f"{JOURNEY}/{path}", _notice_list.validate_python, ttl=900)
+            ncrtc_client.get(
+                f"{JOURNEY}/{path}",
+                _notice_list.validate_python,
+                live=True,
+                ttl=NOTICE_SECONDS,
+            )
             for path in paths
         ),
         return_exceptions=True,
     )
     unique = {}
-    if all(isinstance(item, UpstreamApiError) for item in snapshots):
-        raise UpstreamApiError("NCRTC passenger notices are unavailable")
     for path, snapshot in zip(paths, snapshots, strict=True):
         if isinstance(snapshot, UpstreamApiError):
             continue
@@ -60,6 +64,9 @@ async def _notices():
             stable_key = f"{path}:{row.code or row.id or url or title}"
             slug = "ncrtc-" + sha256(stable_key.encode()).hexdigest()[:12]
             unique.setdefault(slug, (title, url, row, snapshot))
+    # The app saves an empty list as "no notices", so only say that if it's known.
+    if not unique and any(isinstance(item, UpstreamApiError) for item in snapshots):
+        raise UpstreamApiError("NCRTC passenger notices are unavailable")
     return unique
 
 

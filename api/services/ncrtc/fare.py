@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, TypeAdapter
 
 from clients.ncrtc import ncrtc_client
+from core.freshness import FARE_SECONDS
 from schemas.planner import FareClass
 from services.ncrtc.catalog import JOURNEY, Station
 
@@ -57,6 +58,8 @@ async def get_fare(origin: Station, destination: Station) -> FareQuote:
         FARE_PATH,
         _parse_quote,
         params={"fst": origin.id, "tst": destination.id, "jc": 2, "tc": 1, "not": 1},
+        live=True,
+        ttl=FARE_SECONDS,
     )
     return snapshot.data
 
@@ -86,5 +89,7 @@ async def fare_matrix(class_type: Literal[1, 2]) -> list[MatrixFare]:
         f"{JOURNEY}/fare-details",
         parse,
         params={"jc": class_type},
+        live=True,
+        ttl=FARE_SECONDS,
     )
     return snapshot.data

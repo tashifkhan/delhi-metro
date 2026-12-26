@@ -50,7 +50,7 @@ Key folders in `api/`:
 - `core/catalog.py` is the station crosswalk between the two code vocabularies
 - `data/` is the generated station catalog that `core/catalog.py` loads
 
-Each route module owns its own prefix and tag, for example `APIRouter(prefix="/journeys", tags=["journeys"])`. Each network package's `__init__.py` composes those modules into one router that already carries the network prefix `/dmrc` or `/nmrc`, and `main.py` mounts that single router under the version prefix. To add a new domain you create one module and add one `include_router` line. `main.py` does not change.
+Each route module owns its own prefix and tag, for example `APIRouter(prefix="/journeys", tags=["journeys"])`. Each network package's `__init__.py` lists those routers, and `main.py` mounts the list under the version and network prefix. To add a new domain you create one module and add its router to the list. `main.py` does not change.
 
 Schemas and clients stay flat. Schemas are the shared contract that lets a client switch networks without the caller caring, and each client is already a single module.
 

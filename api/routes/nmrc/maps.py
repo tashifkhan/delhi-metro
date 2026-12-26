@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query
 from fastapi.responses import RedirectResponse, Response
 
+from core.cdn import MAP_FILE, MAP_METADATA, cdn
 from routes.map_layout import mount_map_layout
 from schemas.planner import MetroNetwork
 
@@ -36,6 +37,7 @@ FormatQuery = Annotated[
     "/assets",
     response_model=MapAssetListResponse,
     summary="List NMRC map assets",
+    dependencies=[cdn(MAP_METADATA)],
     description="Returns every NMRC map asset, currently the Aqua Line network map.",
 )
 async def list_map_assets_route() -> MapAssetListResponse:
@@ -48,6 +50,7 @@ async def list_map_assets_route() -> MapAssetListResponse:
     "/assets/{asset_id}",
     response_model=MapAsset,
     summary="Get NMRC map asset by id",
+    dependencies=[cdn(MAP_METADATA)],
     description="Returns metadata for an NMRC map asset identifier.",
 )
 async def get_map_asset_route(
@@ -62,6 +65,7 @@ async def get_map_asset_route(
     "/{family}/assets",
     response_model=MapAssetListResponse,
     summary="List NMRC map assets by family",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Returns NMRC map assets for a family and format filter. NMRC publishes "
         "no PDF, so `format=pdf` returns an empty list."
@@ -83,6 +87,7 @@ async def list_map_assets_by_family_route(
     "/{family}",
     response_model=MapAssetByFormatResponse,
     summary="Get the primary NMRC network map",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Returns the primary image and PDF candidates for a family. NMRC "
         "publishes no PDF, so `pdf` is always null."
@@ -99,6 +104,7 @@ async def get_primary_maps_route(family: FamilyPath) -> MapAssetByFormatResponse
     response_class=RedirectResponse,
     status_code=307,
     summary="Redirect to the NMRC map file URL",
+    dependencies=[cdn(MAP_METADATA)],
     description=(
         "Resolves an NMRC map asset and issues an HTTP redirect to the original "
         "static file URL."
@@ -121,6 +127,7 @@ async def download_map_redirect_route(
     "/{family}/file",
     response_class=Response,
     summary="Proxy the NMRC map file bytes",
+    dependencies=[cdn(MAP_FILE)],
     description=(
         "Downloads the resolved NMRC map file and returns raw bytes from this "
         "API with correct content-type and content-disposition headers."
@@ -143,7 +150,6 @@ async def download_map_file_route(
         media_type=headers.get("content-type", "image/jpeg"),
         headers={
             "Content-Disposition": 'inline; filename="nmrc-aqua-network-map.jpg"',
-            "Cache-Control": "public, max-age=86400",
             "X-Content-Type-Options": "nosniff",
         },
     )

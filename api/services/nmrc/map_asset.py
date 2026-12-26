@@ -13,6 +13,7 @@ from urllib.parse import urljoin
 from clients.nmrc import nmrc_client
 from core.config import settings
 from core.errors import ApiRequestError, UpstreamApiError
+from core.per_loop import PerLoop
 from schemas.map_asset import (
     MapAsset,
     MapAssetByFormatResponse,
@@ -26,18 +27,7 @@ from services.nmrc.data import NETWORK_MAP_PATH
 ASSET_ID = "nmrc-aqua-network-image"
 _CACHE_TTL_SECONDS = 15 * 60
 _download_cache: tuple[float, bytes, dict[str, str]] | None = None
-_cache_lock: asyncio.Lock | None = None
-_cache_lock_loop_id: int | None = None
-
-
-def _get_cache_lock() -> asyncio.Lock:
-    global _cache_lock, _cache_lock_loop_id
-
-    loop_id = id(asyncio.get_running_loop())
-    if _cache_lock is None or _cache_lock_loop_id != loop_id:
-        _cache_lock = asyncio.Lock()
-        _cache_lock_loop_id = loop_id
-    return _cache_lock
+_download_lock = PerLoop(asyncio.Lock)
 
 
 def _network_map() -> MapAsset:
@@ -127,7 +117,7 @@ async def download_asset(asset: MapAsset) -> tuple[bytes, dict[str, str]]:
     if _download_cache and now - _download_cache[0] < _CACHE_TTL_SECONDS:
         return _download_cache[1], dict(_download_cache[2])
 
-    async with _get_cache_lock():
+    async with _download_lock.get():
         now = time.monotonic()
         if _download_cache and now - _download_cache[0] < _CACHE_TTL_SECONDS:
             return _download_cache[1], dict(_download_cache[2])
