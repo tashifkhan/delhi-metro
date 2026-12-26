@@ -2,7 +2,7 @@ import {
   hashKey,
   useQuery,
   useQueryClient,
-  type QueryFunctionContext,
+  type QueryKey,
 } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 
@@ -34,15 +34,19 @@ export function withFields<Q extends object, F extends object>(query: Q, fields:
  * answer, from storage or still in memory. Screens use it to say the copy may
  * be old.
  */
-export function useCachedQuery<T>(
-  options: Omit<Parameters<typeof useQuery<Cached<T>>>[0], 'queryFn'> & {
-    /** Read the copy already on disk so the screen paints before the network answers. */
-    readCache: () => Promise<Cached<T> | null>;
-    /** Loads the catalog. Receives the copy already on screen, if there is one. */
-    load: (shown: Cached<T> | undefined) => Promise<Cached<T>>;
-  },
-) {
-  const { readCache, load, queryKey, ...queryOptions } = options;
+export function useCachedQuery<E extends Cached<unknown>>({
+  queryKey,
+  enabled,
+  readCache,
+  load,
+}: {
+  queryKey: QueryKey;
+  enabled?: boolean;
+  /** Read the copy already on disk so the screen paints before the network answers. */
+  readCache: () => Promise<E | null>;
+  /** Loads the catalog. Receives the copy already on screen, if there is one. */
+  load: (shown: E | undefined) => Promise<E>;
+}) {
   const client = useQueryClient();
   const key = hashKey(queryKey);
 
@@ -55,7 +59,7 @@ export function useCachedQuery<T>(
     void readCache().then((stored) => {
       if (cancelled || !stored) return;
       if (client.getQueryData(queryKey) !== undefined) return;
-      client.setQueryData<Cached<T>>(queryKey, stored, { updatedAt: stored.savedAt });
+      client.setQueryData<Cached<unknown>>(queryKey, stored, { updatedAt: stored.savedAt });
     });
     return () => {
       cancelled = true;
@@ -65,19 +69,20 @@ export function useCachedQuery<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, key]);
 
-  const query = useQuery<Cached<T>>({
-    ...queryOptions,
+  const query = useQuery({
     queryKey,
-    queryFn: (context: QueryFunctionContext) =>
-      load(context.client.getQueryData<Cached<T>>(context.queryKey)),
+    enabled,
+    queryFn: (context): Promise<E> => load(context.client.getQueryData<E>(context.queryKey)),
     staleTime: catalogStaleTime,
   });
+  const answer: E | undefined = query.data;
 
   return withFields(query, {
-    data: query.data?.data,
-    isOfflineCopy: query.data?.fromCache === true,
+    data: answer?.data as E['data'] | undefined,
+    isOfflineCopy: answer?.fromCache === true,
     /** When the network gave this answer. `dataUpdatedAt` also moves when a refresh fails. */
-    savedAt: query.data?.savedAt ?? null,
+    savedAt: answer?.savedAt ?? null,
+    answer,
   });
 }
 
@@ -335,7 +340,7 @@ export function useStationsQuery() {
 
   return useQuery({
     queryKey: queryKeys.stationsUnified(),
-    queryFn: () => dmrcService.getAllStationsAcrossNetworks(),
+    queryFn: (context) => dmrcService.getAllStationsAcrossNetworks(context.client.getQueryData(context.queryKey)),
     enabled: !cachedStationsQuery.isPending,
     initialData: () =>
       cachedStationsQuery.data ? { stations: cachedStationsQuery.data, live: false } : undefined,

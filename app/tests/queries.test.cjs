@@ -119,12 +119,12 @@ test('stored stations from every operator seed the search', async () => {
 });
 
 /** The service over an API that answers until `fail` is set. */
-function loadService({ stored = null, writes = true } = {}) {
+function loadService({ stored = null, writes = true, stations = {}, lines = {} } = {}) {
   const api = { fail: false, answer: {} };
   const service = new (load('src/services/dmrcService.ts', {
     '../network': { OPERATORS: ['dmrc', 'nmrc', 'ncrtc'] },
     '../offline/reader': { planOffline: async () => null, fromPack: async () => null },
-    './offlineStore': { offlineStore: { get: async () => null, put: async () => 200 } },
+    './offlineStore': { offlineStore: { get: async (key) => lines[key] ?? null, put: async () => 200 } },
     '../storage/popularRoutesRepository': {
       popularRoutesRepository: {
         savePlannedJourney: async () => {
@@ -133,7 +133,14 @@ function loadService({ stored = null, writes = true } = {}) {
         getPlannedJourney: async () => stored,
       },
     },
-    '../storage/stationSearchCacheRepository': {},
+    '../storage/stationSearchCacheRepository': {
+      stationSearchCacheRepository: {
+        getStations: async (network) => stations[network] ?? null,
+        saveStations: async () => {
+          if (!writes) throw new Error('storage is full');
+        },
+      },
+    },
   }).DmrcService)({
     get: async (path) => {
       if (api.fail === true || path.includes(api.fail)) throw new Error('the API is down');
@@ -181,8 +188,62 @@ test('one operator failing dates the merged line list by its saved part', async 
 
   api.fail = '/nmrc/';
   // The other two answer again and are stored at 200.
-  const again = await service.getAllLinesAcrossNetworks({ ...live, savedAt: 123 });
+  const parts = { ...live.parts, nmrc: { savedAt: 123, fromCache: false } };
+  const again = await service.getAllLinesAcrossNetworks({ ...live, parts });
   assert.equal(again.data.length, 3);
   assert.equal(again.fromCache, true);
   assert.equal(again.savedAt, 123);
+});
+
+test('a newer plan is not replaced by an older stored one, however often a refresh fails', async () => {
+  const { api, service } = loadService({ stored: { plan: 'an older plan', savedAt: 1 }, writes: false });
+  const live = await service.planJourneyWithLocalCache(trip);
+
+  api.fail = true;
+  const first = await service.planJourneyWithLocalCache(trip, live);
+  const second = await service.planJourneyWithLocalCache(trip, first);
+  assert.equal(second.data, live.data);
+  assert.equal(second.savedAt, live.savedAt);
+  assert.equal(second.fromCache, true);
+
+  api.fail = false;
+  assert.equal((await service.planJourneyWithLocalCache(trip, second)).fromCache, false);
+});
+
+test('each operator in the line list keeps its own newest answer', async () => {
+  const older = { payload: [{ line_code: 'OLDER' }], savedAt: 50 };
+  const { api, service } = loadService({ lines: { 'lines:nmrc': older } });
+  api.fail = true;
+  // Delhi's copy is from long before Noida's, which the merged date must not hide.
+  const shown = {
+    data: [{ line_code: 'LN1', network: 'dmrc' }, { line_code: 'AQUA', network: 'nmrc' }],
+    savedAt: 10,
+    fromCache: true,
+    parts: { dmrc: { savedAt: 10, fromCache: true }, nmrc: { savedAt: 90, fromCache: true } },
+  };
+  const again = await service.getAllLinesAcrossNetworks(shown);
+  assert.equal(again.data.map((line) => line.line_code).join(), 'LN1,AQUA');
+  assert.equal(again.savedAt, 10);
+  assert.equal(again.parts.nmrc.savedAt, 90);
+});
+
+test('saved line lists are dated by the oldest one', async () => {
+  const saved = (code, savedAt) => ({ payload: [{ line_code: code }], savedAt });
+  const { service } = loadService({ lines: { 'lines:dmrc': saved('LN1', 10), 'lines:nmrc': saved('AQUA', 90) } });
+  assert.equal((await service.getCachedLines()).savedAt, 10);
+});
+
+test('station lists keep the newest answer too, and survive a failed write', async () => {
+  const code = (catalog) => catalog.stations.map((station) => station.station_code).join();
+  const { api, service } = loadService({ stations: { dmrc: [{ station_code: 'OLDER' }] }, writes: false });
+  api.answer = [{ station_code: 'NEW' }];
+  const live = await service.getAllStationsAcrossNetworks();
+  assert.equal(code(live), 'NEW,NEW,NEW');
+  assert.equal(live.live, true);
+
+  api.fail = true;
+  const first = await service.getAllStationsAcrossNetworks(live);
+  const second = await service.getAllStationsAcrossNetworks(first);
+  assert.equal(code(second), 'NEW,NEW,NEW');
+  assert.equal(second.live, false);
 });
